@@ -185,6 +185,23 @@ html:root body :is(.error-message, .form-error) { color: var(--text-danger); bor
   html:root body :is(.modal-content, .miembros-modal, .report-filter-modal) { border-radius: 20px; padding: 1rem; }
   html:root body .leader-permissions-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+/* Compact tables keep headings on one line and let content determine column widths. */
+@media (max-width: 900px) {
+  html:root body .table-container > table { table-layout: auto !important; width: 100%; min-width: 100%; }
+  html:root body .table-container thead th,
+  html:root body .table-container thead th > * {
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+  html:root body .table-container :is(th, td) { vertical-align: middle; }
+}
+@media (max-width: 700px) {
+  html:root body .table-container :is(th, td) { padding: .55rem .5rem; }
+  html:root body .table-container thead th { font-size: .72rem; letter-spacing: .015em; }
+  html:root body .table-container .sortable-header .sort-icon { margin-left: .25rem; }
+  html:root body .table-container table:has(.record-actions-compact) thead th:last-child { width: 4.5rem !important; }
+}
 /* Desktop tables retain useful context while mobile keeps its compact columns. */
 @media (min-width: 701px) {
   html:root body .table-container > table { table-layout: auto; }
