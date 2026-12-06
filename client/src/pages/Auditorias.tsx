@@ -14,7 +14,9 @@ type SecurityEvent = {
   id: number;
   occurred_at: string;
   actor_id: number | null;
+  actor_name: string | null;
   target_id: number | null;
+  target_name: string | null;
   action: string;
   outcome: string;
   module: string | null;
@@ -48,10 +50,10 @@ function SecurityHistory() {
                 <td className="table-desktop-only">{formatDateTime(event.occurred_at)}</td>
                 <td>{event.outcome === "denied" ? `Acceso denegado (${event.action})`
                   : event.action === "account_created" ? "Cuenta creada" : "Acceso modificado"}</td>
-                <td className="table-desktop-only">{event.actor_id ?? "—"}</td>
-                <td className="table-desktop-only">{event.target_id ?? "—"}</td>
+                <td className="table-desktop-only">{event.actor_name || (event.actor_id == null ? "Sistema" : "Usuario eliminado")}</td>
+                <td className="table-desktop-only">{event.target_name || (event.target_id == null ? "—" : "Cuenta eliminada")}</td>
                 <td className="table-desktop-only">{event.module ?? "—"}</td>
-                <td className="table-mobile-only">{event.module ?? "Sin módulo"} · Cuenta {event.target_id ?? "—"}</td>
+                <td className="table-mobile-only">{event.module ?? "Sin módulo"} · {event.target_name || (event.target_id == null ? "Sin cuenta" : "Cuenta eliminada")}</td>
                 <td><RecordActions><ViewRecordButton label="Ver detalles del evento" onClick={() => setSelected(event)} /></RecordActions></td>
               </tr>
             ))}
@@ -62,7 +64,8 @@ function SecurityHistory() {
       {selected && <RecordDetails title="Evento de seguridad" onClose={() => setSelected(null)} fields={[
         ["Fecha", formatDateTime(selected.occurred_at)], ["Acción", selected.action],
         ["Resultado", selected.outcome === "denied" ? "Acceso denegado" : selected.outcome],
-        ["Actor", selected.actor_id], ["Cuenta", selected.target_id], ["Módulo", selected.module],
+        ["Actor", selected.actor_name || (selected.actor_id == null ? "Sistema" : "Usuario eliminado")],
+        ["Cuenta", selected.target_name || (selected.target_id == null ? "—" : "Cuenta eliminada")], ["Módulo", selected.module],
       ]} />}
     </section>
   );
