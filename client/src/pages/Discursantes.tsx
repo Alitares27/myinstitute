@@ -127,8 +127,8 @@ export default function Speakers() {
       let bVal: any = b[sortConfig.key as keyof SpeakerRecord];
 
       if (sortConfig.key === "date") {
-        aVal = new Date(aVal).getTime();
-        bVal = new Date(bVal).getTime();
+        aVal = toYMD(String(aVal ?? ""));
+        bVal = toYMD(String(bVal ?? ""));
       }
 
       if (sortConfig.key === "member_id") {

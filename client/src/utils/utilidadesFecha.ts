@@ -81,7 +81,8 @@ export const toYMD = (dateString?: string | null): string => {
 };
 
 export const businessDate = (now = new Date()): string => {
-  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now);
-  const part = (type: string) => parts.find(item => item.type === type)!.value;
-  return `${part("year")}-${part("month")}-${part("day")}`;
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 };
