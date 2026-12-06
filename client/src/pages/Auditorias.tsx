@@ -149,6 +149,14 @@ function EventDetails({ event }: { event: FinancialEvent }) {
       }
       break;
     }
+    case "reservation_refunded_and_deleted": {
+      lines.push({ label: "Miembro", value: String(details.member_name ?? event.reservation_member_name ?? "—") });
+      lines.push({ label: "Monto total pagado", value: formatAmount(details.total_paid) });
+      lines.push({ label: "Monto a devolver", value: formatAmount(details.refund_amount) });
+      if (typeof details.trip_date === "string") lines.push({ label: "Fecha del viaje", value: formatDate(details.trip_date) });
+      if (typeof details.reason === "string") lines.push({ label: "Razón de cancelación", value: details.reason });
+      break;
+    }
   }
 
   if (!lines.length) return <>Sin detalle disponible</>;
@@ -207,6 +215,7 @@ export default function Auditorias() {
     payment_reversed: "Pago revertido",
     reservation_created: "Adelanto registrado",
     reservation_updated: "Reserva corregida",
+    reservation_refunded_and_deleted: "Reserva cancelada · devolución pendiente",
   };
 
   return (

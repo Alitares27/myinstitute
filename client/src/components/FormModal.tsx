@@ -3,11 +3,12 @@ import ModalCloseButton from "./ModalCloseButton";
 import { useEffect, useId, useRef } from "react";
 import type { ReactNode } from "react";
 
-export default function FormModal({ title, onClose, children, busy = false }: {
+export default function FormModal({ title, onClose, children, busy = false, className = "" }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
   busy?: boolean;
+  className?: string;
 }) {
   const titleId = useId();
   const dialog = useRef<HTMLDivElement>(null);
@@ -26,7 +27,7 @@ export default function FormModal({ title, onClose, children, busy = false }: {
     <div className="modal-overlay form-modal-overlay" onClick={event => {
       if (!busy && event.target === event.currentTarget) onClose();
     }}>
-      <div className="modal-content form-modal" ref={dialog} tabIndex={-1}
+      <div className={`modal-content form-modal ${className}`.trim()} ref={dialog} tabIndex={-1}
         role="dialog" aria-modal="true" aria-labelledby={titleId}
         onKeyDown={event => {
           if (event.key === "Escape" && !busy) {

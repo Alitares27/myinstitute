@@ -21,17 +21,17 @@ export async function getReservations(req: Request, res: Response) {
   }
   const where = filters.length ? ` WHERE ${filters.join(" AND ")}` : "";
   const sorts: Record<string, string> = { user_name: "user_name", trip_date: "trip_date", adelanto: "(advance_payment - total_amortizado)", abonos: "total_amortizado", pagado: "advance_payment", saldo: "pending_payment" };
-  const {page,limit,order,direction}=pageOptions(req,sorts,"id");
-  const needsPayments=["adelanto","abonos"].includes(String(req.query.sort));
-  const base=(needsPayments?reservationSelect:reservationBase)+where;
-  const result=await pool.query(`WITH filtered AS NOT MATERIALIZED (${base}),page_rows AS (
-      SELECT * FROM filtered ORDER BY ${order} ${direction},id DESC LIMIT $${params.length+1} OFFSET $${params.length+2}
+  const { page, limit, order, direction } = pageOptions(req, sorts, "id");
+  const needsPayments = ["adelanto", "abonos"].includes(String(req.query.sort));
+  const base = (needsPayments ? reservationSelect : reservationBase) + where;
+  const result = await pool.query(`WITH filtered AS NOT MATERIALIZED (${base}),page_rows AS (
+      SELECT * FROM filtered ORDER BY ${order} ${direction},id DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}
     ) SELECT (SELECT COALESCE(json_agg(item),'[]'::json) FROM (
-      SELECT page_rows.*${needsPayments?"":",pay.total_amortizado,pay.num_pagos"}
-      FROM page_rows ${needsPayments?"":"LEFT JOIN LATERAL (SELECT COALESCE(SUM(payment_amount),0) AS total_amortizado,COUNT(*)::int AS num_pagos FROM temple_amortizations WHERE attendance_id=page_rows.id) pay ON true"}
+      SELECT page_rows.*${needsPayments ? "" : ",pay.total_amortizado,pay.num_pagos"}
+      FROM page_rows ${needsPayments ? "" : "LEFT JOIN LATERAL (SELECT COALESCE(SUM(payment_amount),0) AS total_amortizado,COUNT(*)::int AS num_pagos FROM temple_amortizations WHERE attendance_id=page_rows.id) pay ON true"}
       ORDER BY ${order} ${direction},page_rows.id DESC
-    ) item) AS items,COUNT(*)::int AS total,COALESCE(SUM(advance_payment),0) AS total_paid,COALESCE(SUM(pending_payment),0) AS total_pending FROM filtered`,[...params,limit,(page-1)*limit]);
-  res.json({ ...result.rows[0], summary:{totalPaid:Number(result.rows[0].total_paid),totalPending:Number(result.rows[0].total_pending)}, page, limit });
+    ) item) AS items,COUNT(*)::int AS total,COALESCE(SUM(advance_payment),0) AS total_paid,COALESCE(SUM(pending_payment),0) AS total_pending FROM filtered`, [...params, limit, (page - 1) * limit]);
+  res.json({ ...result.rows[0], summary: { totalPaid: Number(result.rows[0].total_paid), totalPending: Number(result.rows[0].total_pending) }, page, limit });
 }
 
 export async function reservationOptions(req: Request, res: Response) {
@@ -83,7 +83,7 @@ async function saveReservation(req: Request, res: Response, editing: boolean) {
       : await client.query(`INSERT INTO temple_attendance (user_id,trip_id,register_date,advance_payment,pending_payment,due_date) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`, values);
     if (balance.advance !== 0 || Number(previous?.advance_payment || 0) !== 0 || paidInstallments !== 0) {
       await client.query("INSERT INTO financial_events(actor_id,event_type,reservation_id,details) VALUES($1,$2,$3,$4::jsonb)",
-        [(req as any).user.id,editing?"reservation_updated":"reservation_created",result.rows[0].id,JSON.stringify({before:previous,after:result.rows[0],initial_payment:req.body.initial_payment ?? req.body.advance_payment ?? 0})]);
+        [(req as any).user.id, editing ? "reservation_updated" : "reservation_created", result.rows[0].id, JSON.stringify({ before: previous, after: result.rows[0], initial_payment: req.body.initial_payment ?? req.body.advance_payment ?? 0 })]);
     }
     await client.query("COMMIT");
     res.status(editing ? 200 : 201).json(result.rows[0]);
@@ -94,17 +94,43 @@ export const createReservation = (req: Request, res: Response) => saveReservatio
 export const updateReservation = (req: Request, res: Response) => saveReservation(req, res, true);
 export async function deleteReservation(req: Request, res: Response) {
   const id = positiveId(req.params.id);
+  const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
+  if (reason.length < 5 || reason.length > 1000) throw new InputError("Indica el motivo de cancelación (entre 5 y 1000 caracteres)");
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    const record = await client.query("SELECT id,advance_payment FROM temple_attendance WHERE id = $1 FOR UPDATE", [id]);
+    const record = await client.query(`SELECT attendance.id,attendance.user_id,attendance.trip_id,
+      attendance.register_date,attendance.due_date,attendance.advance_payment,attendance.pending_payment,
+      member.name AS member_name,trip.trip_date,trip.cost
+      FROM temple_attendance attendance
+      JOIN users member ON member.id=attendance.user_id
+      JOIN temple_trips trip ON trip.id=attendance.trip_id
+      WHERE attendance.id=$1 FOR UPDATE OF attendance`, [id]);
     if (!record.rowCount) { await client.query("ROLLBACK"); return res.status(404).json({ message: "Reserva no encontrada" }); }
-    const payments = await client.query("SELECT id FROM temple_amortizations WHERE attendance_id = $1 LIMIT 1", [id]);
-    const history=await client.query("SELECT id FROM financial_events WHERE reservation_id=$1 LIMIT 1",[id]);
-    if (payments.rowCount || history.rowCount || Number(record.rows[0].advance_payment || 0) !== 0) throw new InputError("Elimina o revierte los pagos antes de eliminar la reserva");
+    const payments = await client.query(`SELECT id,payment_amount,payment_date,payment_type
+      FROM temple_amortizations WHERE attendance_id=$1 ORDER BY payment_date,id FOR UPDATE`, [id]);
+    const installmentTotal = payments.rows.reduce((sum: number, payment: any) => sum + Number(payment.payment_amount || 0), 0);
+    const refundAmount = Math.max(Number(record.rows[0].advance_payment || 0), installmentTotal);
+    const cancellation = record.rows[0];
+    await client.query("INSERT INTO financial_events(actor_id,event_type,reservation_id,details) VALUES($1,'reservation_refunded_and_deleted',$2,$3::jsonb)", [
+      (req as any).user.id,
+      id,
+      JSON.stringify({
+        member_name: cancellation.member_name,
+        user_id: cancellation.user_id,
+        trip_id: cancellation.trip_id,
+        trip_date: cancellation.trip_date,
+        register_date: cancellation.register_date,
+        total_paid: refundAmount,
+        refund_amount: refundAmount,
+        reason,
+        payments: payments.rows,
+      }),
+    ]);
+    await client.query("DELETE FROM temple_amortizations WHERE attendance_id=$1", [id]);
     await client.query("DELETE FROM temple_attendance WHERE id = $1", [id]);
     await client.query("COMMIT");
-    res.json({ message: "Reserva eliminada" });
+    res.json({ message: "Reserva cancelada", memberName: cancellation.member_name, refundAmount });
   } catch (error) { await client.query("ROLLBACK"); throw error; }
   finally { client.release(); }
 }

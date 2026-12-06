@@ -7,7 +7,7 @@ import { TbCoin } from "react-icons/tb";
 import { IoAddOutline } from "react-icons/io5";
 import { isAndroidApp } from "../utils/androidReports";
 import FormModal from "../components/FormModal";
-import { confirmAppAction } from "../components/AppDialogHost";
+import { showAppMessage } from "../components/AppDialogHost";
 import {useTripStatistics} from "../hooks/useTripStatistics";
 import TripStatisticsScope from "../components/TripStatisticsScope";
 import { usePagedList } from "../hooks/usePagedList";
@@ -42,6 +42,9 @@ export default function TripReservations() {
   const statistics=useTripStatistics(trips,"/trip-reservations",statisticsRevision);
     const [listError, setListError] = useState("");
     const [editingId, setEditingId] = useState<number | null>(null);
+    const [reservationToCancel, setReservationToCancel] = useState<any | null>(null);
+    const [cancellationReason, setCancellationReason] = useState("");
+    const [isCancellingReservation, setIsCancellingReservation] = useState(false);
     const [role, setRole] = useState<string | null>(null);
     const [formData, setFormData] = useState({
         user_id: "",
@@ -199,11 +202,28 @@ export default function TripReservations() {
     };
 
 
-    const handleDelete = async (id: number) => {
-        if (!await confirmAppAction("¿Eliminar esta reserva?")) return;
-        await api.delete(`/trip-reservations/${id}`)
-            .catch(() => { alert('Error al eliminar la reserva'); });
-        await Promise.all([fetchReservations(), fetchOptions()]).catch(() => setListError("Error al actualizar las reservas"));
+    const handleDelete = (reservation: any) => {
+        setCancellationReason("");
+        setReservationToCancel(reservation);
+    };
+
+    const handleCancelReservation = async (event: React.FormEvent) => {
+        event.preventDefault();
+        if (!reservationToCancel || cancellationReason.trim().length < 5) return;
+        setIsCancellingReservation(true);
+        try {
+            const { data } = await api.delete(`/trip-reservations/${reservationToCancel.id}`, {
+                data: { reason: cancellationReason.trim() },
+            });
+            setReservationToCancel(null);
+            setCancellationReason("");
+            showAppMessage(`La reserva de ${data.memberName || reservationToCancel.user_name} fue cancelada. Monto total a devolver: $${Number(data.refundAmount || 0).toLocaleString()}.`);
+            await Promise.all([fetchReservations(), fetchOptions()]);
+        } catch (error: any) {
+            setListError(error.response?.data?.message || "No se pudo cancelar la reserva");
+        } finally {
+            setIsCancellingReservation(false);
+        }
     };
 
     const availableTripsForReservation = useAvailableTrips(trips);
@@ -655,7 +675,7 @@ export default function TripReservations() {
                                     <ViewRecordButton label="Ver reserva" onClick={() => setDetail(res)} />
                                     {canManage && <>
                                       <button className="btn secondary btn-icon" onClick={() => handleEdit(res)} aria-label="Editar"><IoCreateOutline /></button>
-                                      <button className="btn secondary btn-icon danger-outline" onClick={() => handleDelete(res.id)} aria-label="Eliminar"><IoTrashOutline /></button>
+                                      <button className="btn secondary btn-icon danger-outline" onClick={() => handleDelete(res)} aria-label="Cancelar reserva"><IoTrashOutline /></button>
                                     </>}
                                   </RecordActions>
                                 </td>
@@ -676,6 +696,28 @@ export default function TripReservations() {
                 onClose={() => setShowReportModal(false)}
                 onPrint={handlePrintReport}
             />}
+      {reservationToCancel && <FormModal title="Cancelar reserva" className="reservation-cancellation-modal" onClose={() => { if (!isCancellingReservation) setReservationToCancel(null); }} busy={isCancellingReservation}>
+        <form onSubmit={handleCancelReservation} className="reservation-cancellation-form">
+          <div className="reservation-cancellation-warning" role="alert">
+            <TbAlertTriangle aria-hidden="true" />
+            <div><strong>Se eliminará esta reserva</strong><p>La reserva de {reservationToCancel.user_name} se quitará del viaje. Esta acción no se puede deshacer.</p></div>
+          </div>
+          <div className="reservation-refund-summary">
+            <span>Total pagado · monto a devolver</span>
+            <strong>${Math.max(Number(reservationToCancel.advance_payment ?? reservationToCancel.pagado ?? 0), Number(reservationToCancel.total_amortizado ?? 0)).toLocaleString()}</strong>
+          </div>
+          <div className="reservation-cancellation-reason">
+            <label htmlFor="reservation-cancellation-reason">Motivo de la cancelación</label>
+            <textarea id="reservation-cancellation-reason" value={cancellationReason} onChange={event => setCancellationReason(event.target.value)} minLength={5} maxLength={1000} rows={4} required placeholder="Explica por qué se cancela esta reserva" />
+            <small>Este motivo quedará registrado en Auditorías. {cancellationReason.length}/1000</small>
+          </div>
+          {listError && <p className="reservation-cancellation-error" role="alert">{listError}</p>}
+          <div className="reservation-cancellation-actions">
+            <button type="button" className="btn cancel-btn" onClick={() => setReservationToCancel(null)} disabled={isCancellingReservation}>Volver</button>
+            <button type="submit" className="btn danger" disabled={isCancellingReservation || cancellationReason.trim().length < 5}>{isCancellingReservation ? "Cancelando…" : "Eliminar reserva"}</button>
+          </div>
+        </form>
+      </FormModal>}
       {detail && <RecordDetails title="Detalles de la reserva" onClose={() => setDetail(null)} fields={[
         ["Miembro", detail.user_name],
         ["Documento", detail.user_document],

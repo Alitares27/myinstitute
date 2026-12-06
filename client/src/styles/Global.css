@@ -2005,6 +2005,56 @@ html.native-android .desktop-statistics { display: none !important; }
   overscroll-behavior: contain;
 }
 
+.modal-content.reservation-cancellation-modal {
+  width: min(100%, 34rem);
+  max-width: 34rem;
+}
+
+.reservation-cancellation-form { display: grid; gap: 1rem; }
+.reservation-cancellation-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: .75rem;
+  padding: .9rem 1rem;
+  border: 1px solid color-mix(in srgb, var(--danger) 26%, var(--border-color));
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--danger) 7%, var(--bg-surface));
+  color: var(--text-main);
+}
+.reservation-cancellation-warning > svg { flex: 0 0 auto; margin-top: .1rem; color: var(--danger); font-size: 1.25rem; }
+.reservation-cancellation-warning strong { display: block; margin-bottom: .2rem; }
+.reservation-cancellation-warning p { margin: 0; color: var(--text-secondary); line-height: 1.45; }
+.reservation-refund-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: var(--bg-body);
+}
+.reservation-refund-summary span { color: var(--text-secondary); font-size: .92rem; }
+.reservation-refund-summary strong { color: var(--text-main); font-size: clamp(1.2rem, 4vw, 1.55rem); white-space: nowrap; }
+.reservation-cancellation-reason { display: grid; gap: .4rem; }
+.reservation-cancellation-reason label { color: var(--text-main); font-size: .9rem; font-weight: 650; }
+.reservation-cancellation-reason textarea {
+  width: 100%;
+  min-height: 6.5rem;
+  resize: vertical;
+  padding: .75rem .85rem;
+  border: 1px solid var(--input-border);
+  border-radius: 12px;
+  background: var(--bg-surface);
+  color: var(--text-main);
+  font: inherit;
+}
+.reservation-cancellation-reason textarea:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.reservation-cancellation-reason small { color: var(--text-muted); font-size: .78rem; }
+.reservation-cancellation-error { margin: 0; color: var(--text-danger); font-size: .88rem; }
+.reservation-cancellation-actions { display: flex; justify-content: flex-end; gap: .65rem; padding-top: .2rem; }
+.reservation-cancellation-actions .btn { min-height: 42px; }
+
 .form-modal-header {
   display: flex;
   align-items: center;
@@ -2051,6 +2101,8 @@ html:root body .ios-dialog-backdrop { z-index: 15001; }
 
 @media (max-width: 600px) {
   .modal-content.form-modal { padding: 1rem; }
+  .reservation-cancellation-actions { flex-direction: column-reverse; }
+  .reservation-cancellation-actions .btn { width: 100%; }
 }
 
 /* Page creation floats above the navigation; report actions stay in the header. */
