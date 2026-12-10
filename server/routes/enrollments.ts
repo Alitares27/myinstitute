@@ -1,3 +1,4 @@
+import { positiveId } from "../utils/validation";
 import { asyncRouter } from "../middleware/asyncRouter";
 import express, { Response } from "express";
 import { pool } from "../models/db";
@@ -25,11 +26,12 @@ router.get("/", verifyToken, requireModuleAccess("inscripciones"), async (req: A
 
 router.post("/", verifyToken, requireModuleAccess("inscripciones"), isAdmin, async (req: AuthRequest, res: Response) => {
   try {
-    const { student_id, course_id } = req.body;
+    const studentId = positiveId(req.body?.student_id);
+    const courseId = positiveId(req.body?.course_id);
 
     const existing = await pool.query(
       "SELECT id FROM enrollments WHERE student_id = $1 AND course_id = $2",
-      [student_id, course_id]
+      [studentId, courseId]
     );
     if (existing.rows.length > 0) {
       return res.status(400).json({ message: "Este estudiante ya está inscrito en este curso" });
@@ -37,10 +39,13 @@ router.post("/", verifyToken, requireModuleAccess("inscripciones"), isAdmin, asy
 
     const result = await pool.query(
       "INSERT INTO enrollments (student_id, course_id) VALUES ($1, $2) RETURNING *",
-      [student_id, course_id]
+      [studentId, courseId]
     );
     res.status(201).json(result.rows[0]);
-  } catch (err) {
+  } catch (err: any) {
+    if (err.status) throw err;
+    if (err.code === "23505") return res.status(409).json({ message: "Este estudiante ya está inscrito en este curso" });
+    if (err.code === "23503") return res.status(400).json({ message: "Estudiante o curso no encontrado" });
     console.error(err);
     res.status(500).json({ message: "Error creating enrollment" });
   }
@@ -48,12 +53,13 @@ router.post("/", verifyToken, requireModuleAccess("inscripciones"), isAdmin, asy
 
 router.put("/:id", verifyToken, requireModuleAccess("inscripciones"), isAdmin, async (req: AuthRequest, res: Response) => {
   try {
-    const { id } = req.params;
-    const { student_id, course_id } = req.body;
+    const id = positiveId(req.params.id);
+    const studentId = positiveId(req.body?.student_id);
+    const courseId = positiveId(req.body?.course_id);
 
     const existing = await pool.query(
       "SELECT id FROM enrollments WHERE student_id = $1 AND course_id = $2 AND id != $3",
-      [student_id, course_id, id]
+      [studentId, courseId, id]
     );
     if (existing.rows.length > 0) {
       return res.status(400).json({ message: "Este estudiante ya está inscrito en este curso" });
@@ -61,13 +67,16 @@ router.put("/:id", verifyToken, requireModuleAccess("inscripciones"), isAdmin, a
 
     const result = await pool.query(
       "UPDATE enrollments SET student_id = $1, course_id = $2 WHERE id = $3 RETURNING *",
-      [student_id, course_id, id]
+      [studentId, courseId, id]
     );
     if (result.rows.length === 0) {
       return res.status(404).json({ message: "Matrícula no encontrada" });
     }
     res.json(result.rows[0]);
-  } catch (err) {
+  } catch (err: any) {
+    if (err.status) throw err;
+    if (err.code === "23505") return res.status(409).json({ message: "Este estudiante ya está inscrito en este curso" });
+    if (err.code === "23503") return res.status(400).json({ message: "Estudiante o curso no encontrado" });
     console.error(err);
     res.status(500).json({ message: "Error updating enrollment" });
   }
@@ -75,7 +84,7 @@ router.put("/:id", verifyToken, requireModuleAccess("inscripciones"), isAdmin, a
 
 router.delete("/:id", verifyToken, requireModuleAccess("inscripciones"), isAdmin, async (req: AuthRequest, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = positiveId(req.params.id);
     const result = await pool.query(
       "DELETE FROM enrollments WHERE id = $1 RETURNING *",
       [id]
@@ -84,7 +93,8 @@ router.delete("/:id", verifyToken, requireModuleAccess("inscripciones"), isAdmin
       return res.status(404).json({ message: "Matrícula no encontrada" });
     }
     res.json({ message: "Matrícula eliminada" });
-  } catch (err) {
+  } catch (err: any) {
+    if (err.status) throw err;
     console.error(err);
     res.status(500).json({ message: "Error deleting enrollment" });
   }

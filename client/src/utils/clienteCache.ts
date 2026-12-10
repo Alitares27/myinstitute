@@ -8,6 +8,7 @@ interface EntradaCache<T> {
 const cacheMemoria = new Map<string, EntradaCache<any>>();
 
 const pendientes = new Map<string, Promise<any>>();
+const versionesClave = new Map<string, number>();
 let revision = 0;
 
 const TTL_DEFECTO_MS = 60 * 1000;
@@ -30,12 +31,13 @@ export async function fetchConCache<T>(
   }
 
   if (!forzar && pendientes.has(clave)) return pendientes.get(clave)!;
-  const revisionActual = revision;
+  const revisionGlobal = revision;
+  const revisionClave = versionesClave.get(clave) ?? 0;
   const peticion = fetcher();
   pendientes.set(clave, peticion);
   try {
     const datos = await peticion;
-    if (revisionActual === revision) {
+    if (revisionGlobal === revision && (versionesClave.get(clave) ?? 0) === revisionClave) {
       for (const [key, value] of cacheMemoria) if (value.expiraEn <= Date.now()) cacheMemoria.delete(key);
       cacheMemoria.set(clave, { datos, expiraEn: Date.now() + ttlMs });
     }
@@ -50,16 +52,29 @@ export async function fetchConCache<T>(
  * Si no se pasa argumento, vacía toda la caché.
  */
 export function invalidarCache(prefijo?: string): void {
-  revision++;
-  pendientes.clear();
   if (!prefijo) {
+    revision++;
+    pendientes.clear();
+    versionesClave.clear();
     cacheMemoria.clear();
     return;
   }
 
   for (const clave of cacheMemoria.keys()) {
-    if (clave.includes(`:${prefijo}`)) {
+    const sep = clave.indexOf(":");
+    const rawKey = sep >= 0 ? clave.slice(sep + 1) : clave;
+    if (rawKey.startsWith(prefijo)) {
       cacheMemoria.delete(clave);
+      versionesClave.set(clave, (versionesClave.get(clave) ?? 0) + 1);
+      pendientes.delete(clave);
+    }
+  }
+  for (const clave of pendientes.keys()) {
+    const sep = clave.indexOf(":");
+    const rawKey = sep >= 0 ? clave.slice(sep + 1) : clave;
+    if (rawKey.startsWith(prefijo)) {
+      versionesClave.set(clave, (versionesClave.get(clave) ?? 0) + 1);
+      pendientes.delete(clave);
     }
   }
 }

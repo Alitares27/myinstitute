@@ -88,10 +88,13 @@ export const canTeach = (req: AuthRequest, res: Response, next: NextFunction) =>
   next();
 };
 
+const STUDENT_RESTRICTED_MODULES: readonly Module[] = ["templos", "reservar-viajes", "pagos-templos", "auditorias", "sincronizacion"];
+
 export function requireModuleAccess(...modules: Module[]) {
   return (req: AuthRequest, res: Response, next: NextFunction) => {
     res.locals.securityModule = modules.join(",");
-    if (req.user?.role === "admin" || req.user?.role === "student" ||
+    if (req.user?.role === "admin" ||
+        (req.user?.role === "student" && modules.some(module => !STUDENT_RESTRICTED_MODULES.includes(module))) ||
         (req.user?.role === "teacher" && modules.some(module => req.user?.permissions?.includes(module))) ||
         (req.user?.role === "finance" && modules.some(module=>FINANCE_MODULES.includes(module)&&req.user?.permissions?.includes(module)))) {
       return next();
@@ -100,7 +103,9 @@ export function requireModuleAccess(...modules: Module[]) {
   };
 }
 
-export function adminOrTeacher(req: AuthRequest, res: Response, next: NextFunction) {
+export function adminTeacherOrFinance(req: AuthRequest, res: Response, next: NextFunction) {
   if (req.user?.role === "admin" || req.user?.role === "teacher" || req.user?.role === "finance") return next();
-  return res.status(403).json({ message: "No tienes permiso para esta operaciÃ³n." });
+  return res.status(403).json({ message: "No tienes permiso para esta operación." });
 }
+
+export const adminOrTeacher = adminTeacherOrFinance;

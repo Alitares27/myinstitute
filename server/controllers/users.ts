@@ -17,22 +17,38 @@ export async function registerUser(req: Request, res: Response) {
     const { name, email, password, telefono, document } = req.body;
 
     const role = "student";
-    if (!name || !email || !password) {
-      return res.status(400).json({ message: "Campos requeridos faltantes" });
+    if (typeof name !== "string" || !name.trim() || name.trim().length > 100) {
+      return res.status(400).json({ message: "Nombre inválido (máximo 100 caracteres)" });
+    }
+    if (typeof email !== "string" || !email.trim() || email.trim().length > 150 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      return res.status(400).json({ message: "Correo inválido" });
+    }
+    if (typeof password !== "string" || password.length < 6 || Buffer.byteLength(password, "utf8") > 72) {
+      return res.status(400).json({ message: "La contraseña debe tener entre 6 caracteres y 72 bytes" });
+    }
+    if (telefono != null && (typeof telefono !== "string" || telefono.trim().length > 30)) {
+      return res.status(400).json({ message: "Teléfono inválido (máximo 30 caracteres)" });
+    }
+    let normalizedDocument: string | null = null;
+    if (document != null && document !== "") {
+      const docValue = String(document).trim();
+      if (!/^\d{1,19}$/.test(docValue) || BigInt(docValue) > 9223372036854775807n) {
+        return res.status(400).json({ message: "Documento inválido" });
+      }
+      normalizedDocument = docValue;
     }
 
-    if (typeof password !== "string" || password.length < 6) {
-      return res.status(400).json({ message: "La contraseña debe tener al menos 6 caracteres" });
-    }
+    const normalizedName = name.trim();
+    const normalizedEmail = email.trim().toLowerCase();
+    const normalizedPhone = typeof telefono === "string" && telefono.trim() ? telefono.trim() : null;
 
-
-    const existing = await client.query("SELECT id FROM users WHERE email = $1", [email]);
+    const existing = await client.query("SELECT id FROM users WHERE LOWER(email) = $1", [normalizedEmail]);
     if (existing.rows.length > 0) {
       return res.status(400).json({ message: "El correo ya está registrado" });
     }
 
-    if (document) {
-      const existingDoc = await client.query("SELECT id FROM users WHERE document = $1", [document]);
+    if (normalizedDocument) {
+      const existingDoc = await client.query("SELECT id FROM users WHERE document = $1", [normalizedDocument]);
       if (existingDoc.rows.length > 0) {
         return res.status(400).json({ message: "El número de documento ya está registrado" });
       }
@@ -44,7 +60,7 @@ export async function registerUser(req: Request, res: Response) {
 
     const userResult = await client.query(
       "INSERT INTO users (name, email, password, telefono, role, document) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, name, email, telefono, role, document",
-      [name, email, hash, telefono, role, document || null]
+      [normalizedName, normalizedEmail, hash, normalizedPhone, role, normalizedDocument]
     );
 
     const user = userResult.rows[0];
@@ -61,6 +77,9 @@ export async function registerUser(req: Request, res: Response) {
     } catch (rollbackErr) {
       console.error("❌ Error running rollback in registerUser:", rollbackErr);
     }
+    if (err?.code === "23505") {
+      return res.status(409).json({ message: "El correo o documento ya está registrado" });
+    }
     console.error("❌ Error en registerUser:", err);
     return res.status(500).json({ message: "Error al registrar miembro" });
   } finally {
@@ -71,12 +90,12 @@ export async function registerUser(req: Request, res: Response) {
 export async function loginUser(req: Request, res: Response) {
   try {
     const { email, password } = req.body;
-    if (typeof email !== "string" || typeof password !== "string" || !email || !password) {
+    if (typeof email !== "string" || typeof password !== "string" || !email.trim() || !password) {
       return res.status(400).json({ message: "Correo y contraseña requeridos" });
     }
     const result = await pool.query(
-      "SELECT * FROM users WHERE email = $1",
-      [email]
+      "SELECT * FROM users WHERE LOWER(email) = $1",
+      [email.trim().toLowerCase()]
     );
 
     const user = result.rows[0];

@@ -49,8 +49,8 @@ function Dashboard() {
     if(!canViewActivities&&!canViewMeetings){setEvents([]);setLoading(false);return;}
     const controller=new AbortController();setLoading(true);setError("");
     void Promise.allSettled([
-      canViewActivities?api.get<Activity[]>("/activities",{signal:controller.signal}):Promise.resolve({data:[]}),
-      canViewMeetings?api.get<Meeting[]>("/meetings",{signal:controller.signal}):Promise.resolve({data:[]}),
+      canViewActivities?api.get<Activity[]>("/activities",{params:{from:range.start,to:range.end},signal:controller.signal}):Promise.resolve({data:[]}),
+      canViewMeetings?api.get<Meeting[]>("/meetings",{params:{from:range.start,to:range.end},signal:controller.signal}):Promise.resolve({data:[]}),
     ]).then(([activities,meetings])=>{
       if(controller.signal.aborted)return;
       const activityRows=activities.status==="fulfilled"&&Array.isArray(activities.value.data)?activities.value.data:[];

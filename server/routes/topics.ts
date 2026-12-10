@@ -28,26 +28,43 @@ router.get("/", verifyToken, requireModuleAccess("asistencia", "calificaciones",
 });
 
 router.post("/", verifyToken, requireModuleAccess("inscripciones"), isAdmin, async (req: AuthRequest, res: Response) => {
-  const { course_id, title, description, order_index } = req.body;
+  const courseId = positiveId(req.body?.course_id);
+  const { title, description, order_index } = req.body;
+  if (typeof title !== "string" || !title.trim() || title.trim().length > 200) {
+    return res.status(400).json({ message: "El título es obligatorio (máximo 200 caracteres)" });
+  }
+  const orderIdx = order_index == null || order_index === "" ? 0 : Number(order_index);
+  if (!Number.isInteger(orderIdx) || orderIdx < 0) {
+    return res.status(400).json({ message: "El orden debe ser un entero positivo o cero" });
+  }
   try {
     const result = await pool.query(
       "INSERT INTO topics (course_id, title, description, order_index) VALUES ($1, $2, $3, $4) RETURNING *",
-      [course_id, title, description, order_index || 0]
+      [courseId, title.trim(), typeof description === "string" ? description.trim() : null, orderIdx]
     );
     res.status(201).json(result.rows[0]);
-  } catch (err) {
+  } catch (err: any) {
+    if (err.code === "23503") return res.status(400).json({ message: "El curso seleccionado no existe" });
     res.status(500).json({ message: "Error al crear tema" });
   }
 });
 
 router.put("/:id", verifyToken, requireModuleAccess("inscripciones"), isAdmin, async (req: AuthRequest, res: Response) => {
-  const { id } = req.params;
+  const id = positiveId(req.params.id);
   const { title, description, order_index } = req.body;
+  if (typeof title !== "string" || !title.trim() || title.trim().length > 200) {
+    return res.status(400).json({ message: "El título es obligatorio (máximo 200 caracteres)" });
+  }
+  const orderIdx = order_index == null || order_index === "" ? 0 : Number(order_index);
+  if (!Number.isInteger(orderIdx) || orderIdx < 0) {
+    return res.status(400).json({ message: "El orden debe ser un entero positivo o cero" });
+  }
   try {
     const result = await pool.query(
       "UPDATE topics SET title = $1, description = $2, order_index = $3 WHERE id = $4 RETURNING *",
-      [title, description, order_index, id]
+      [title.trim(), typeof description === "string" ? description.trim() : null, orderIdx, id]
     );
+    if (!result.rowCount) return res.status(404).json({ message: "Tema no encontrado" });
     res.json(result.rows[0]);
   } catch (err) {
     res.status(500).json({ message: "Error al actualizar" });
@@ -55,11 +72,13 @@ router.put("/:id", verifyToken, requireModuleAccess("inscripciones"), isAdmin, a
 });
 
 router.delete("/:id", verifyToken, requireModuleAccess("inscripciones"), isAdmin, async (req: AuthRequest, res: Response) => {
-  const { id } = req.params;
+  const id = positiveId(req.params.id);
   try {
-    await pool.query("DELETE FROM topics WHERE id = $1", [id]);
+    const result = await pool.query("DELETE FROM topics WHERE id = $1 RETURNING id", [id]);
+    if (!result.rowCount) return res.status(404).json({ message: "Tema no encontrado" });
     res.json({ message: "Tema eliminado correctamente" });
-  } catch (err) {
+  } catch (err: any) {
+    if (err.code === "23503") return res.status(409).json({ message: "El tema tiene asistencias registradas y no puede eliminarse" });
     res.status(500).json({ message: "Error al eliminar" });
   }
 });

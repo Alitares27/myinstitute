@@ -3,7 +3,7 @@ import { Router } from "express";
 import { pool } from "../models/db";
 import { verifyToken, isAdmin, AuthRequest, requireModuleAccess } from "../middleware/auth";
 import { officialSpeechUrl,selectedSpeechReference } from "../utils/speechReference";
-import { InputError } from "../utils/validation";
+import { InputError, isoDate, positiveId } from "../utils/validation";
 import {searchOnlineSpeeches} from '../utils/onlineSpeechSearch';
 import rateLimit from 'express-rate-limit';
 
@@ -63,7 +63,15 @@ router.get("/", verifyToken, requireModuleAccess("discursantes"), async (req: Au
 router.post("/", verifyToken, requireModuleAccess("discursantes"), isAdmin, async (req: AuthRequest, res) => {
   const { member_id, tema_id, speech_title, time, date } = req.body;
   try {
+    const memberId = positiveId(member_id);
+    const temaId = positiveId(tema_id);
+    const validDate = isoDate(date);
+    const duration = time == null || time === "" ? 10 : positiveId(time);
     const reference=await selectedSpeechReference(req.body.speech_reference_id);
+    const titleText = reference?.title ?? (typeof speech_title === "string" ? speech_title.trim() : "");
+    if (!titleText || titleText.length > 250) {
+      throw new InputError("El título del discurso es requerido (máximo 250 caracteres)");
+    }
     const query = `
       INSERT INTO speakers (member_id, tema_id, speech_title, duration_minutes, speech_date, is_completed,speech_reference_id)
       VALUES ($1, $2, $3, $4, $5, false,$6)
@@ -73,11 +81,11 @@ router.post("/", verifyToken, requireModuleAccess("discursantes"), isAdmin, asyn
       'No' as completed
     `;
     const result = await pool.query(query, [
-      parseInt(member_id),
-      parseInt(tema_id),
-      reference?.title??speech_title,
-      parseInt(time) || 10,
-      date,
+      memberId,
+      temaId,
+      titleText,
+      duration,
+      validDate,
       reference?.id??null
     ]);
     res.status(201).json(result.rows[0]);
@@ -89,12 +97,20 @@ router.post("/", verifyToken, requireModuleAccess("discursantes"), isAdmin, asyn
 });
 
 router.put("/:id", verifyToken, requireModuleAccess("discursantes"), isAdmin, async (req: AuthRequest, res) => {
-  const { id } = req.params;
   const { member_id, tema_id, speech_title, time, date, completed } = req.body;
 
   try {
+    const id = positiveId(req.params.id);
+    const memberId = positiveId(member_id);
+    const temaId = positiveId(tema_id);
+    const validDate = isoDate(date);
+    const duration = time == null || time === "" ? 10 : positiveId(time);
     const hasReference=Object.prototype.hasOwnProperty.call(req.body,'speech_reference_id');
     const reference=await selectedSpeechReference(req.body.speech_reference_id);
+    const titleText = reference?.title ?? (typeof speech_title === "string" ? speech_title.trim() : "");
+    if (!titleText || titleText.length > 250) {
+      throw new InputError("El título del discurso es requerido (máximo 250 caracteres)");
+    }
     const query = `
       UPDATE speakers
       SET
@@ -112,11 +128,11 @@ router.put("/:id", verifyToken, requireModuleAccess("discursantes"), isAdmin, as
       CASE WHEN is_completed = true THEN 'Si' ELSE 'No' END as completed
     `;
     const values = [
-      parseInt(member_id),
-      parseInt(tema_id),
-      reference?.title??speech_title,
-      parseInt(time),
-      date,
+      memberId,
+      temaId,
+      titleText,
+      duration,
+      validDate,
       completed === 'Si',
       id,
       reference?.id??null,
@@ -138,12 +154,13 @@ router.put("/:id", verifyToken, requireModuleAccess("discursantes"), isAdmin, as
 });
 
 router.delete("/:id", verifyToken, requireModuleAccess("discursantes"), isAdmin, async (req: AuthRequest, res) => {
-  const { id } = req.params;
   try {
+    const id = positiveId(req.params.id);
     const result = await pool.query("DELETE FROM speakers WHERE id = $1 RETURNING *", [id]);
     if (result.rows.length === 0) return res.status(404).json({ message: "Discurso no encontrado" });
     res.json({ message: "Registro eliminado correctamente" });
   } catch (err) {
+    if(err instanceof InputError)return res.status(400).json({message:err.message});
     console.error("❌ Error en DELETE /speakers:", err);
     res.status(500).json({ message: "Error al eliminar registro" });
   }

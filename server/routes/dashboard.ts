@@ -107,6 +107,24 @@ router.get("/dashboard-stats", verifyToken, requireModuleAccess("panel"), async 
       });
     }
 
+    if (role === "finance") {
+      const permissions: string[] = req.user.permissions ?? [];
+      const canSeeTrips = permissions.some(m => ["viajes-templo", "reservar-viajes", "pagos-templos"].includes(m));
+      if (!canSeeTrips) {
+        return res.json({ activeTrips: 0, activeReservations: 0 });
+      }
+      const financeStats = await pool.query(`
+        SELECT
+          (SELECT COUNT(*) FROM temple_trips WHERE archived_at IS NULL AND status = 'programado') AS active_trips,
+          (SELECT COUNT(*) FROM temple_attendance ta JOIN temple_trips tt ON tt.id = ta.trip_id WHERE tt.archived_at IS NULL) AS active_reservations
+      `);
+      const row = financeStats.rows[0];
+      return res.json({
+        activeTrips: Number(row?.active_trips || 0),
+        activeReservations: Number(row?.active_reservations || 0),
+      });
+    }
+
     res.status(403).json({ message: "Role not recognized" });
   } catch (err) {
     console.error("Error fetching dashboard stats:", err);

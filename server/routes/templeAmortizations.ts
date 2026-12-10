@@ -233,7 +233,7 @@ router.delete(
   verifyToken, requireModuleAccess("pagos-templos"),
   adminOrFinance,
   async (req: AuthRequest, res: Response) => {
-    const { id } = req.params;
+    const id = String(positiveId(req.params.id));
 
     const client = await pool.connect();
     try {

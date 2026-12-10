@@ -1,9 +1,25 @@
+import { isoDate, positiveId, InputError } from "../utils/validation";
 import { AuthRequest } from "../middleware/auth";
 import { Request, Response } from "express";
 import { pool } from "../models/db";
 
+const VALID_MEETING_STATUSES = ["scheduled", "completed", "cancelled", "programado", "completado", "cancelado"];
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
+
 export async function getMeetings(req: AuthRequest, res: Response) {
     try {
+        const params: any[] = [req.user?.role, req.user?.id];
+        const filters = [`($1 = 'admin' OR m.created_by = $2 OR EXISTS (
+                SELECT 1 FROM meeting_attendees own WHERE own.meeting_id = m.id AND own.user_id = $2
+            ))`];
+        if (req.query.from) {
+            params.push(isoDate(req.query.from));
+            filters.push(`m.meeting_date >= $${params.length}::date`);
+        }
+        if (req.query.to) {
+            params.push(isoDate(req.query.to));
+            filters.push(`m.meeting_date <= $${params.length}::date`);
+        }
         const result = await pool.query(`
             SELECT
                 m.*,
@@ -27,17 +43,16 @@ export async function getMeetings(req: AuthRequest, res: Response) {
                 ) AS attendees
             FROM meetings m
             LEFT JOIN users u ON u.id = m.created_by
-            WHERE ($1 = 'admin' OR m.created_by = $2 OR EXISTS (
-                SELECT 1 FROM meeting_attendees own WHERE own.meeting_id = m.id AND own.user_id = $2
-            ))
+            WHERE ${filters.join(" AND ")}
             ORDER BY
                 m.meeting_date DESC,
                 m.start_time DESC
-        `, [req.user?.role, req.user?.id]);
+        `, params);
 
         res.json(result.rows);
 
     } catch (err: any) {
+        if (err instanceof InputError) return res.status(err.status).json({ message: err.message });
         console.error("Error en getMeetings:", err.message);
         res.status(500).json({
             message: "Error obteniendo consejos"
@@ -47,7 +62,7 @@ export async function getMeetings(req: AuthRequest, res: Response) {
 
 export async function getMeeting(req: AuthRequest, res: Response) {
     try {
-        const { id } = req.params;
+        const id = positiveId(req.params.id);
 
         const result = await pool.query(
             `
@@ -87,6 +102,7 @@ export async function getMeeting(req: AuthRequest, res: Response) {
         res.json(result.rows[0]);
 
     } catch (err: any) {
+        if (err instanceof InputError) return res.status(err.status).json({ message: err.message });
         console.error("Error en getMeeting:", err.message);
         res.status(500).json({
             message: "Error obteniendo consejo"
@@ -94,21 +110,46 @@ export async function getMeeting(req: AuthRequest, res: Response) {
     }
 }
 
+function validateMeetingBody(body: any) {
+    const { title, meeting_date, start_time, end_time, topics, notes, status, attendees } = body ?? {};
+    if (typeof title !== "string" || !title.trim() || title.trim().length > 200) {
+        throw new InputError("El título es obligatorio (máximo 200 caracteres)");
+    }
+    const validDate = isoDate(typeof meeting_date === "string" ? meeting_date.slice(0, 10) : meeting_date);
+    if (typeof start_time !== "string" || !TIME_RE.test(start_time)) {
+        throw new InputError("La hora de inicio es obligatoria y debe tener formato HH:MM");
+    }
+    if (end_time != null && end_time !== "" && (typeof end_time !== "string" || !TIME_RE.test(end_time))) {
+        throw new InputError("La hora de fin debe tener formato HH:MM");
+    }
+    if (typeof topics !== "string" || !topics.trim()) {
+        throw new InputError("Los temas son obligatorios");
+    }
+    const normalizedStatus = status ? String(status) : "scheduled";
+    if (!VALID_MEETING_STATUSES.includes(normalizedStatus)) {
+        throw new InputError("Estado de consejo inválido");
+    }
+    const parsedAttendees = Array.isArray(attendees) ? attendees.map(item => {
+        const userId = positiveId(typeof item === "number" ? item : item?.id);
+        const attStatus = typeof item?.status === "string" && item.status.trim() ? item.status.trim().slice(0, 30) : "pending";
+        return { userId, status: attStatus };
+    }) : [];
+    return {
+        title: title.trim(),
+        meeting_date: validDate,
+        start_time,
+        end_time: end_time || null,
+        topics: topics.trim(),
+        notes: typeof notes === "string" && notes.trim() ? notes.trim() : null,
+        status: normalizedStatus,
+        attendees: parsedAttendees,
+    };
+}
+
 export async function createMeeting(req: Request, res: Response) {
     const client = await pool.connect();
 
     try {
-        const {
-            title,
-            meeting_date,
-            start_time,
-            end_time,
-            topics,
-            notes,
-            status,
-            attendees
-        } = req.body;
-
         const authReq = req as any;
         const created_by = authReq.user?.id;
 
@@ -116,21 +157,7 @@ export async function createMeeting(req: Request, res: Response) {
             return res.status(401).json({ message: "Usuario no autenticado" });
         }
 
-        if (!title || !title.trim()) {
-            return res.status(400).json({ message: "El título es obligatorio" });
-        }
-
-        if (!meeting_date) {
-            return res.status(400).json({ message: "La fecha es obligatoria" });
-        }
-
-        if (!start_time) {
-            return res.status(400).json({ message: "La hora de inicio es obligatoria" });
-        }
-
-        if (!topics || !topics.trim()) {
-            return res.status(400).json({ message: "Los temas son obligatorios" });
-        }
+        const data = validateMeetingBody(req.body);
 
         await client.query("BEGIN");
 
@@ -152,26 +179,24 @@ export async function createMeeting(req: Request, res: Response) {
             RETURNING *
             `,
             [
-                title.trim(),
-                meeting_date,
-                start_time,
-                end_time || null,
-                topics,
-                notes || null,
-                status || "scheduled",
+                data.title,
+                data.meeting_date,
+                data.start_time,
+                data.end_time,
+                data.topics,
+                data.notes,
+                data.status,
                 created_by
             ]
         );
 
         const meetingId = meeting.rows[0].id;
 
-        if (Array.isArray(attendees) && attendees.length > 0) {
+        if (data.attendees.length > 0) {
             const values: any[] = [];
-            const placeholders = attendees.map((item, idx) => {
-                const userId = typeof item === "number" ? item : item.id;
-                const status = item.status || "pending";
+            const placeholders = data.attendees.map((item, idx) => {
                 const base = idx * 3;
-                values.push(meetingId, userId, status);
+                values.push(meetingId, item.userId, item.status);
                 return `($${base + 1}, $${base + 2}, $${base + 3})`;
             }).join(", ");
 
@@ -187,6 +212,8 @@ export async function createMeeting(req: Request, res: Response) {
 
     } catch (err: any) {
         await client.query("ROLLBACK");
+        if (err instanceof InputError) return res.status(err.status).json({ message: err.message });
+        if (err.code === "23503") return res.status(400).json({ message: "Uno de los participantes seleccionados no existe" });
         console.error("Error en createMeeting:", err.message);
         res.status(500).json({
             message: "Error creando consejo"
@@ -200,33 +227,8 @@ export async function updateMeeting(req: Request, res: Response) {
     const client = await pool.connect();
 
     try {
-        const { id } = req.params;
-        const {
-            title,
-            meeting_date,
-            start_time,
-            end_time,
-            topics,
-            notes,
-            status,
-            attendees
-        } = req.body;
-
-        if (!title || !title.trim()) {
-            return res.status(400).json({ message: "El título es obligatorio" });
-        }
-
-        if (!meeting_date) {
-            return res.status(400).json({ message: "La fecha es obligatoria" });
-        }
-
-        if (!start_time) {
-            return res.status(400).json({ message: "La hora de inicio es obligatoria" });
-        }
-
-        if (!topics || !topics.trim()) {
-            return res.status(400).json({ message: "Los temas son obligatorios" });
-        }
+        const id = positiveId(req.params.id);
+        const data = validateMeetingBody(req.body);
 
         await client.query("BEGIN");
 
@@ -244,13 +246,13 @@ export async function updateMeeting(req: Request, res: Response) {
             WHERE id=$8 RETURNING id
             `,
             [
-                title,
-                meeting_date,
-                start_time,
-                end_time || null,
-                topics,
-                notes || null,
-                status || "scheduled",
+                data.title,
+                data.meeting_date,
+                data.start_time,
+                data.end_time,
+                data.topics,
+                data.notes,
+                data.status,
                 id
             ]
         );
@@ -268,13 +270,11 @@ export async function updateMeeting(req: Request, res: Response) {
             [id]
         );
 
-        if (Array.isArray(attendees) && attendees.length > 0) {
+        if (data.attendees.length > 0) {
             const values: any[] = [];
-            const placeholders = attendees.map((item, idx) => {
-                const userId = typeof item === "number" ? item : item.id;
-                const status = item.status || "pending";
+            const placeholders = data.attendees.map((item, idx) => {
                 const base = idx * 3;
-                values.push(id, userId, status);
+                values.push(id, item.userId, item.status);
                 return `($${base + 1}, $${base + 2}, $${base + 3})`;
             }).join(", ");
 
@@ -292,6 +292,8 @@ export async function updateMeeting(req: Request, res: Response) {
 
     } catch (err: any) {
         await client.query("ROLLBACK");
+        if (err instanceof InputError) return res.status(err.status).json({ message: err.message });
+        if (err.code === "23503") return res.status(400).json({ message: "Uno de los participantes seleccionados no existe" });
         console.error("Error en updateMeeting:", err.message);
         res.status(500).json({
             message: "Error actualizando consejo"
@@ -303,12 +305,13 @@ export async function updateMeeting(req: Request, res: Response) {
 
 export async function deleteMeeting(req: Request, res: Response) {
     try {
+        const id = positiveId(req.params.id);
         const deleted = await pool.query(
             `
             DELETE FROM meetings
             WHERE id=$1 RETURNING id
             `,
-            [req.params.id]
+            [id]
         );
 
         if (!deleted.rowCount) return res.status(404).json({ message: "Consejo no encontrado" });
@@ -317,6 +320,7 @@ export async function deleteMeeting(req: Request, res: Response) {
         });
 
     } catch (err: any) {
+        if (err instanceof InputError) return res.status(err.status).json({ message: err.message });
         console.error("Error en deleteMeeting:", err.message);
         res.status(500).json({
             message: "Error eliminando consejo"

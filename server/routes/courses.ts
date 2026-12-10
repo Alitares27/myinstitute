@@ -1,3 +1,4 @@
+import { positiveId } from "../utils/validation";
 import { courseAccess } from "../utils/courseAccess";
 import { asyncRouter } from "../middleware/asyncRouter";
 import express, { Response } from "express";
@@ -8,7 +9,7 @@ const router = asyncRouter();
 
 router.get("/:id/topics", verifyToken, requireModuleAccess("asistencia", "calificaciones", "inscripciones", "maestros"), async (req: AuthRequest, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = positiveId(req.params.id);
     const result = await pool.query(
       `SELECT topics.id, topics.title, topics.description, topics.order_index
        FROM topics JOIN courses c ON c.id=topics.course_id
@@ -17,7 +18,8 @@ router.get("/:id/topics", verifyToken, requireModuleAccess("asistencia", "califi
       [id, req.user!.role, req.user!.id]
     );
     res.json(result.rows);
-  } catch (err) {
+  } catch (err: any) {
+    if (err.status) throw err;
     console.error("❌ Error fetching topics:", err);
     res.status(500).json({ message: "Error al obtener los temas del curso" });
   }
@@ -65,14 +67,19 @@ router.get("/", verifyToken, requireModuleAccess("asistencia", "calificaciones",
 router.post("/", verifyToken, requireModuleAccess("inscripciones"), isAdmin, async (req: AuthRequest, res: Response) => {
   try {
     const { title, description, teacher_id } = req.body;
-    if (!title) return res.status(400).json({ message: "El título es obligatorio" });
+    if (typeof title !== "string" || !title.trim() || title.trim().length > 200) {
+      return res.status(400).json({ message: "El título es obligatorio (máximo 200 caracteres)" });
+    }
+    const teacherId = teacher_id == null || teacher_id === "" ? null : positiveId(teacher_id);
 
     const result = await pool.query(
       "INSERT INTO courses (title, description, teacher_id) VALUES ($1, $2, $3) RETURNING *",
-      [title, description || "", teacher_id || null]
+      [title.trim(), typeof description === "string" ? description.trim() : "", teacherId]
     );
     res.status(201).json(result.rows[0]);
-  } catch (err) {
+  } catch (err: any) {
+    if (err.status) throw err;
+    if (err.code === "23503") return res.status(400).json({ message: "El maestro seleccionado no existe" });
     console.error("❌ Error creating course:", err);
     res.status(500).json({ message: "Error al crear el curso" });
   }
@@ -80,23 +87,31 @@ router.post("/", verifyToken, requireModuleAccess("inscripciones"), isAdmin, asy
 
 router.put("/:id", verifyToken, requireModuleAccess("inscripciones"), isAdmin, async (req: AuthRequest, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = positiveId(req.params.id);
     const { title, description, teacher_id } = req.body;
 
     const existingRes = await pool.query("SELECT * FROM courses WHERE id = $1", [id]);
     if (existingRes.rows.length === 0) return res.status(404).json({ message: "Curso no encontrado" });
 
     const current = existingRes.rows[0];
-    const newTitle = title !== undefined ? title : current.title;
-    const newDesc = description !== undefined ? description : current.description;
-    const newTeacherId = teacher_id !== undefined ? teacher_id : current.teacher_id;
+    let newTitle = current.title;
+    if (title !== undefined) {
+      if (typeof title !== "string" || !title.trim() || title.trim().length > 200) {
+        return res.status(400).json({ message: "El título es obligatorio (máximo 200 caracteres)" });
+      }
+      newTitle = title.trim();
+    }
+    const newDesc = description !== undefined ? (typeof description === "string" ? description.trim() : "") : current.description;
+    const newTeacherId = teacher_id !== undefined ? (teacher_id == null || teacher_id === "" ? null : positiveId(teacher_id)) : current.teacher_id;
 
     const result = await pool.query(
       "UPDATE courses SET title = $1, description = $2, teacher_id = $3 WHERE id = $4 RETURNING *",
       [newTitle, newDesc, newTeacherId, id]
     );
     res.json(result.rows[0]);
-  } catch (err) {
+  } catch (err: any) {
+    if (err.status) throw err;
+    if (err.code === "23503") return res.status(400).json({ message: "El maestro seleccionado no existe" });
     console.error("❌ Error updating course:", err);
     res.status(500).json({ message: "Error al actualizar el curso" });
   }
@@ -105,25 +120,34 @@ router.put("/:id", verifyToken, requireModuleAccess("inscripciones"), isAdmin, a
 router.delete("/:id", verifyToken, requireModuleAccess("inscripciones"), isAdmin, async (req: AuthRequest, res: Response) => {
   const client = await pool.connect();
   try {
-    const { id } = req.params;
+    const id = positiveId(req.params.id);
     await client.query("BEGIN");
 
-    const courseRes = await client.query("SELECT id FROM courses WHERE id = $1", [id]);
+    const courseRes = await client.query("SELECT id FROM courses WHERE id = $1 FOR UPDATE", [id]);
     if (courseRes.rows.length === 0) {
       await client.query("ROLLBACK");
       return res.status(404).json({ message: "Curso no encontrado" });
     }
 
-    await client.query("DELETE FROM attendance WHERE course_id = $1", [id]);
+    const history = await client.query(
+      `SELECT 1 WHERE EXISTS (SELECT 1 FROM enrollments WHERE course_id = $1)
+         OR EXISTS (SELECT 1 FROM attendance WHERE course_id = $1)
+         OR EXISTS (SELECT 1 FROM grades WHERE course_id = $1)`,
+      [id]
+    );
+    if (history.rowCount) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({ message: "El curso tiene matrículas, asistencia o calificaciones asociadas. Retíralas primero para conservar el historial." });
+    }
+
     await client.query("DELETE FROM topics WHERE course_id = $1", [id]);
-    await client.query("DELETE FROM grades WHERE course_id = $1", [id]);
-    await client.query("DELETE FROM enrollments WHERE course_id = $1", [id]);
     await client.query("DELETE FROM courses WHERE id = $1", [id]);
 
     await client.query("COMMIT");
     res.json({ message: "Curso eliminado correctamente" });
-  } catch (err) {
+  } catch (err: any) {
     await client.query("ROLLBACK");
+    if (err.status) throw err;
     console.error("❌ Error deleting course:", err);
     res.status(500).json({ message: "Error al eliminar el curso" });
   } finally {

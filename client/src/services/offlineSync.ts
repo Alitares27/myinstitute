@@ -56,6 +56,7 @@ export interface PendingMutation {
 let databasePromise: Promise<IDBDatabase> | undefined;
 let syncing = false;
 let syncMessage = "";
+let lastRememberedSessionKey = "";
 const enrollingNativeEntries = new Set<string>();
 
 function apiBaseUrl(): string {
@@ -232,6 +233,8 @@ export async function enqueueMutation(config: AxiosRequestConfig): Promise<{ dat
 export async function rememberOfflineSession(token: string): Promise<void> {
   const userId = currentUserId();
   if (!userId) return;
+  const sessionKey = `${userId}:${token}`;
+  if (lastRememberedSessionKey === sessionKey) return;
   const session = { userId, token, apiBase: apiBaseUrl() };
   try { await withStore(SESSION_STORE, "readwrite", (store) => storeRequest(store.put(session))); }
   catch { /* Authentication still works if local session storage is unavailable. */ }
@@ -239,9 +242,11 @@ export async function rememberOfflineSession(token: string): Promise<void> {
     try { await NativeOfflineSync.setSession(session); }
     catch { syncMessage = "No se pudo preparar la sincronización nativa de Android."; }
   }
+  lastRememberedSessionKey = sessionKey;
 }
 
 export async function forgetOfflineSession(): Promise<void> {
+  lastRememberedSessionKey = "";
   const userId = currentUserId();
   if (!userId) return;
   try {

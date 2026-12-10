@@ -53,7 +53,7 @@ api.interceptors.response.use(
       })();
       const token = localStorage.getItem("token");
       if (userId && token && response.config.headers.Authorization === `Bearer ${token}`) {
-        await cacheSuccessfulGet(userId, response.config, response.data);
+        void cacheSuccessfulGet(userId, response.config, response.data);
       }
     }
     return response;

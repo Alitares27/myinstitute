@@ -1,3 +1,4 @@
+import { offlineIdempotency } from "./middleware/idempotency";
 import { configureProxy } from "./middleware/loginLimits";
 import * as dotenv from "dotenv";
 dotenv.config();
@@ -61,6 +62,7 @@ app.use("/api", (req, res, next) => {
   });
   next();
 });
+app.use("/api", offlineIdempotency);
 app.use("/api/users", users);
 app.use("/api/students", students);
 app.use("/api/teachers", teachers);
