@@ -2010,6 +2010,53 @@ html.native-android .desktop-statistics { display: none !important; }
   max-width: 34rem;
 }
 
+.reservation-member-details { display: grid; gap: .85rem; min-width: 0; }
+.reservation-member-details > p { margin: 0; color: var(--text-secondary); }
+.reservation-member-detail-trip {
+  display: grid;
+  gap: .75rem;
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  background: var(--bg-body);
+}
+.reservation-member-detail-trip h3 { margin: 0; color: var(--text-main); font-size: 1rem; }
+.reservation-member-detail-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: .55rem .8rem;
+  color: var(--text-secondary);
+  font-size: .88rem;
+}
+.reservation-member-detail-summary strong { color: var(--text-main); white-space: nowrap; }
+.reservation-member-payments { min-width: 0; overflow-x: auto; }
+.reservation-member-payments table { min-width: 28rem; }
+.reservation-member-detail-trip > p { margin: 0; color: var(--text-muted); font-size: .88rem; }
+.reservation-member-detail-actions { display: flex; justify-content: flex-end; }
+
+.trip-reservations-table { table-layout: auto; width: 100%; }
+.trip-reservations-table th,
+.trip-reservations-table td { min-width: 0; }
+.trip-reservations-table td:first-child { overflow-wrap: anywhere; }
+.trip-reservations-table td:nth-child(2) { white-space: nowrap; }
+.trip-reservations-table td:nth-child(n+3):nth-child(-n+5) { white-space: nowrap; }
+.trip-reservations-table th:last-child,
+.trip-reservations-table td:last-child { width: 5rem; text-align: center; }
+@media (max-width: 700px) {
+  .trip-reservations-table-container { overflow-x: auto; }
+  .trip-reservations-table { width: 100%; min-width: 34rem; table-layout: fixed; }
+  .trip-reservations-table :is(th, td) { padding-inline: .4rem; }
+  .trip-reservations-table th:first-child { width: 24%; }
+  .trip-reservations-table th:nth-child(2) { width: 15%; }
+  .trip-reservations-table th:nth-child(3),
+  .trip-reservations-table th:nth-child(4),
+  .trip-reservations-table th:nth-child(5) { width: 14%; }
+  .trip-reservations-table th:last-child { width: 5rem; }
+  .trip-reservations-table td:first-child { overflow-wrap: anywhere; }
+  .trip-reservations-table td:nth-child(2) { white-space: nowrap; }
+}
+
 .reservation-cancellation-form { display: grid; gap: 1rem; }
 .reservation-cancellation-warning {
   display: flex;

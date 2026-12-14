@@ -1,16 +1,18 @@
-import { readPage, addFilters, addSearch } from "../utils/pagination";
+import { readPage, pageOptions, addFilters, addSearch } from "../utils/pagination";
+import { courseAccess } from "../utils/courseAccess";
 import { Response } from "express";
 import { asyncRouter } from "../middleware/asyncRouter";
 import { pool } from "../models/db";
 import { verifyToken, canTeach, AuthRequest, requireModuleAccess } from "../middleware/auth";
 import { positiveId, InputError } from "../utils/validation";
 const router = asyncRouter();
-const owner = `(c.teacher_id IN (SELECT id FROM teachers WHERE user_id = $2))`;
-function gradesQuery(req:AuthRequest){
+function gradesQuery(req:AuthRequest, includeFilters = true){
   const params:any[]=[req.user!.role,req.user!.id];
-  const where=[`($1='admin' OR ($1='teacher' AND ${owner}) OR ($1='student' AND s.user_id=$2))`,
-    ...addFilters(req,params,{student_id:"g.student_id",course_id:"g.course_id"}),...addSearch(req,params,["u.name","c.title"])];
-  if(req.query.grade_type){params.push(String(req.query.grade_type));where.push(`g.grade_type=$${params.length}`);}
+  const where=[courseAccess("c", "$1", "$2"), "($1 <> 'student' OR s.user_id=$2)"];
+  if(includeFilters){
+    where.push(...addFilters(req,params,{student_id:"g.student_id",course_id:"g.course_id"}),...addSearch(req,params,["u.name","c.title"]));
+    if(req.query.grade_type){params.push(String(req.query.grade_type));where.push(`g.grade_type=$${params.length}`);}
+  }
   return {params,select:`SELECT g.*,u.name AS student_name,c.title AS course_title FROM grades g JOIN students s ON s.id=g.student_id JOIN users u ON u.id=s.user_id JOIN courses c ON c.id=g.course_id WHERE ${where.join(" AND ")}`};
 }
 router.get("/report",verifyToken, requireModuleAccess("calificaciones"),async(req:AuthRequest,res:Response)=>{
@@ -20,6 +22,41 @@ router.get("/",verifyToken, requireModuleAccess("calificaciones"),async(req:Auth
   const {select,params}=gradesQuery(req);
   res.json(await readPage(req,select,params,{student_name:"student_name",course_title:"course_title",grade:"grade",grade_type:"grade_type",created_at:"created_at"},"created_at",
     "jsonb_build_object('averageGrade',AVG(grade),'distinctCourses',COUNT(DISTINCT course_id),'distinctStudents',COUNT(DISTINCT student_id))"));
+});
+
+router.get("/student/:studentId/records", verifyToken, requireModuleAccess("calificaciones"), async (req: AuthRequest, res: Response) => {
+  const studentId = positiveId(req.params.studentId);
+  const { params, select } = gradesQuery(req, false);
+  params.push(studentId);
+  const result = await pool.query(`${select} AND g.student_id=$${params.length} ORDER BY g.created_at DESC,g.id DESC`, params);
+  res.json(result.rows);
+});
+
+router.get("/grouped", verifyToken, requireModuleAccess("calificaciones"), async (req: AuthRequest, res: Response) => {
+  const matched = gradesQuery(req, true);
+  const allGrades = gradesQuery(req, false);
+  const { page, limit, order, direction } = pageOptions(req, {
+    student_name: "student_name", course_count: "course_count", gpa: "gpa", latest_grade_at: "latest_grade_at",
+  }, "student_name");
+  const query = `WITH matched AS NOT MATERIALIZED (${matched.select}),
+      eligible AS (SELECT DISTINCT student_id FROM matched),
+      all_grades AS NOT MATERIALIZED (${allGrades.select}),
+      grouped AS (
+        SELECT g.student_id, MAX(g.student_name) AS student_name,
+          COUNT(DISTINCT g.course_id)::int AS course_count,
+          AVG(g.grade)::numeric AS gpa,
+          MAX(g.created_at) AS latest_grade_at,
+          MAX(g.id)::int AS id
+        FROM all_grades g JOIN eligible e ON e.student_id=g.student_id
+        GROUP BY g.student_id
+      ),
+      page_rows AS (SELECT * FROM grouped ORDER BY ${order} ${direction}, student_id DESC LIMIT $${matched.params.length + 1} OFFSET $${matched.params.length + 2})
+    SELECT COALESCE((SELECT json_agg(row_to_json(page_rows)) FROM page_rows),'[]'::json) AS items,
+      (SELECT COUNT(*)::int FROM grouped) AS total,
+      (SELECT jsonb_build_object('averageGrade',AVG(grade),'distinctCourses',COUNT(DISTINCT course_id),
+        'distinctStudents',COUNT(DISTINCT student_id),'totalGrades',COUNT(*)) FROM matched) AS summary`;
+  const result = await pool.query(query, [...matched.params, limit, (page - 1) * limit]);
+  res.json({ ...result.rows[0], page, limit });
 });
 
 function gradeInput(body: any) {

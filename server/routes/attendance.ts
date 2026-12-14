@@ -1,4 +1,4 @@
-import { readPage, addFilters, addSearch } from "../utils/pagination";
+import { readPage, pageOptions, addFilters, addSearch } from "../utils/pagination";
 import { courseAccess } from "../utils/courseAccess";
 import { isoDate, positiveId } from "../utils/validation";
 import { businessDate } from "../utils/businessDate";
@@ -129,6 +129,20 @@ router.delete("/:id", verifyToken, requireModuleAccess("asistencia"), canTeach, 
   res.json({ message: "Asistencia eliminada." });
 });
 
+router.get("/student/:studentId/records", verifyToken, requireModuleAccess("asistencia"), async (req: AuthRequest, res: Response) => {
+  const studentId = positiveId(req.params.studentId);
+  const result = await pool.query(`SELECT a.id,a.student_id,u.name AS student,a.course_id,c.title AS course,
+      a.date,a.status,t.title AS topic,a.topic_id
+    FROM attendance a
+    JOIN students s ON s.id=a.student_id
+    JOIN users u ON u.id=s.user_id
+    JOIN courses c ON c.id=a.course_id
+    LEFT JOIN topics t ON t.id=a.topic_id
+    WHERE a.student_id=$3 AND ${courseAccess("c", "$1", "$2")} AND ($1<>'student' OR s.user_id=$2)
+    ORDER BY a.date DESC,a.id DESC`, [req.user!.role, req.user!.id, studentId]);
+  res.json(result.rows);
+});
+
 function attendanceQuery(req: AuthRequest) {
   const params: any[] = [req.user!.role, req.user!.id];
   const where = [courseAccess("c", "$1", "$2"), "($1 <> 'student' OR s.user_id=$2)", ...addFilters(req, params, { student_id: "a.student_id", course_id: "a.course_id" }), ...addSearch(req, params, ["u.name", "c.title", "t.title"])];
@@ -148,5 +162,31 @@ router.get("/", verifyToken, requireModuleAccess("asistencia"), async (req: Auth
   const today = businessDate();
   res.json(await readPage(req, select, params, { student_id: "student", student_name: "student", course_id: "course", course_title: "course", date: "date", status: "status", topic: "topic" }, "date",
     `jsonb_build_object('totalPresent',COUNT(*) FILTER(WHERE status='Present'),'uniqueStudents',COUNT(DISTINCT student_id) FILTER(WHERE status='Present'),'activeCourses',COUNT(DISTINCT course_id) FILTER(WHERE status='Present'),'todayCount',COUNT(*) FILTER(WHERE status='Present' AND date=DATE '${today}'))`));
+});
+
+router.get("/grouped", verifyToken, requireModuleAccess("asistencia"), async (req: AuthRequest, res: Response) => {
+  const { params, select } = attendanceQuery(req);
+  const today = businessDate();
+  const sorts = { student_name: "student_name", student: "student_name", attendance_count: "attendance_count", latest_date: "latest_date" };
+  const { page, limit, order, direction } = pageOptions(req, sorts, "student_name");
+  const query = `WITH matched AS NOT MATERIALIZED (${select}),
+    grouped AS (
+      SELECT student_id,student AS student_name,COUNT(*)::int AS attendance_count,MAX(date) AS latest_date,MAX(id) AS id
+      FROM matched GROUP BY student_id,student
+    ), page_rows AS (
+      SELECT * FROM grouped ORDER BY ${order} ${direction},student_id ASC LIMIT $${params.length + 1} OFFSET $${params.length + 2}
+    )
+    SELECT COALESCE((SELECT json_agg(item) FROM (
+        SELECT * FROM page_rows ORDER BY ${order} ${direction},student_id ASC
+      ) item),'[]'::json) AS items,
+      (SELECT COUNT(*)::int FROM grouped) AS total,
+      (SELECT jsonb_build_object(
+        'totalPresent',COUNT(*) FILTER(WHERE status='Present'),
+        'uniqueStudents',COUNT(DISTINCT student_id) FILTER(WHERE status='Present'),
+        'activeCourses',COUNT(DISTINCT course_id) FILTER(WHERE status='Present'),
+        'todayCount',COUNT(*) FILTER(WHERE status='Present' AND date=DATE '${today}')
+      ) FROM matched) AS summary`;
+  const result = await pool.query(query, [...params, limit, (page - 1) * limit]);
+  res.json({ ...result.rows[0], page, limit });
 });
 export default router;

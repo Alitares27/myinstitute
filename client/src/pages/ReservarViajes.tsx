@@ -1,7 +1,7 @@
 import RecordActions from "../components/RecordActions";
 import { TABLE_PAGE_SIZE } from "../shared/constants";
 import Pagination from "../components/Pagination";
-import { ViewRecordButton, RecordDetails } from "../components/RecordDetails";
+import { ViewRecordButton } from "../components/RecordDetails";
 import { canAccessModule, canManageModule, readSessionUser } from "../utils/access";
 import { TbCoin } from "react-icons/tb";
 import { IoAddOutline } from "react-icons/io5";
@@ -33,7 +33,11 @@ const getTodayYMD = businessDate;
 export default function TripReservations() {
   const canManage = canManageModule(readSessionUser(),"reservar-viajes");
     const navigate = useNavigate();
-    const [detail, setDetail] = useState<{ user_name: string; user_document?: string; trip_date: string; adelanto: number; abonos: number; pagado: number; saldo: number } | null>(null);
+    const [selectedMember, setSelectedMember] = useState<any | null>(null);
+    const [memberReservations, setMemberReservations] = useState<any[]>([]);
+    const [memberReservationsLoading, setMemberReservationsLoading] = useState(false);
+    const [memberReservationsError, setMemberReservationsError] = useState("");
+    const [memberReservationsMode, setMemberReservationsMode] = useState<"view" | "edit" | "delete">("view");
     const [formOpen, setFormOpen] = useState(false);
     const [users, setUsers] = useState<BasicUser[]>([]);
     const [trips, setTrips] = useState<Trip[]>([]);
@@ -108,7 +112,7 @@ export default function TripReservations() {
 
     const listParams = { page: currentPage, limit: recordsPerPage, trip_id: filterTripId || undefined,
         user_id: filterUserId || undefined, search: searchQuery || undefined, sort: sortConfig?.key, direction: sortConfig?.direction };
-    const page=usePagedList<any>("/trip-reservations",listParams,canAccessModule(readSessionUser(), "reservar-viajes", false));
+    const page=usePagedList<any>("/trip-reservations/grouped",listParams,canAccessModule(readSessionUser(), "reservar-viajes", false));
     const reservations=page.items,totalRecords=page.total;
     const reservationTotals={totalPaid:Number(statistics.summary.totalPaid||0),totalPending:Number(statistics.summary.totalPending||0)};
     const fetchReservations=()=>{page.refresh();setStatisticsRevision(value=>value+1);};
@@ -119,6 +123,29 @@ export default function TripReservations() {
         if (!canAccessModule(readSessionUser(), "reservar-viajes", false)) return;
         Promise.all([fetchUsers(), fetchTrips()]).catch(() => setListError("Error al cargar los catálogos")).finally(()=>setLoading(false));
     }, []);
+
+    useEffect(() => {
+        if (!selectedMember?.user_id) return;
+        const controller = new AbortController();
+        setMemberReservations([]);
+        setMemberReservationsError("");
+        setMemberReservationsLoading(true);
+        api.get<any[]>(`/trip-reservations/member/${selectedMember.user_id}/records`, { signal: controller.signal })
+            .then(({ data }) => setMemberReservations(data))
+            .catch(() => { if (!controller.signal.aborted) setMemberReservationsError("No se pudieron cargar los viajes y pagos del miembro."); })
+            .finally(() => { if (!controller.signal.aborted) setMemberReservationsLoading(false); });
+        return () => controller.abort();
+    }, [selectedMember?.user_id]);
+
+    const openMemberReservations = (member: any, mode: "view" | "edit" | "delete" = "view") => {
+        setMemberReservationsMode(mode);
+        setSelectedMember(member);
+    };
+    const closeMemberReservations = () => {
+        setSelectedMember(null);
+        setMemberReservations([]);
+        setMemberReservationsMode("view");
+    };
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
         const { name, value } = e.target;
@@ -215,6 +242,7 @@ export default function TripReservations() {
             const { data } = await api.delete(`/trip-reservations/${reservationToCancel.id}`, {
                 data: { reason: cancellationReason.trim() },
             });
+            setMemberReservations((current) => current.filter((reservation) => Number(reservation.id) !== Number(reservationToCancel.id)));
             setReservationToCancel(null);
             setCancellationReason("");
             showAppMessage(`La reserva de ${data.memberName || reservationToCancel.user_name} fue cancelada. Monto total a devolver: $${Number(data.refundAmount || 0).toLocaleString()}.`);
@@ -301,13 +329,8 @@ export default function TripReservations() {
         return users.filter(u => !reservedUserIds.has(u.id));
     }, [reservationOptions, users, formData.trip_id, editingId]);
 
-    const filteredReservations = useMemo(() => reservations.map(r => ({ ...r,
-        adelanto: Math.max(0, Number(r.advance_payment) - Number(r.total_amortizado)),
-        abonos: Number(r.total_amortizado), pagado: Number(r.advance_payment), saldo: Number(r.pending_payment),
-        num_pagos: Number(r.num_pagos) })), [reservations]);
-
     const totalPages = Math.max(1, Math.ceil(totalRecords / recordsPerPage));
-    const currentRecords = filteredReservations;
+    const currentRecords = reservations;
 
     useEffect(() => {
         if (currentPage > totalPages && totalPages > 0) {
@@ -593,8 +616,8 @@ export default function TripReservations() {
                 </FormModal>
             )}
 
-            <div className="table-container">
-                <table>
+            <div className="table-container trip-reservations-table-container">
+                <table className="trip-reservations-table">
                     <thead>
                         <tr>
                             <th onClick={() => handleSort("user_name")} className="sortable-header">
@@ -609,19 +632,13 @@ export default function TripReservations() {
                                     {sortConfig?.key === "trip_date" ? (sortConfig.direction === "asc" ? "▲" : "▼") : "↕"}
                                 </span>
                             </th>
-                            <th onClick={() => handleSort("adelanto")} className="sortable-header table-desktop-only">
-                                Adelanto
-                                <span className="sort-icon">
-                                    {sortConfig?.key === "adelanto" ? (sortConfig.direction === "asc" ? "▲" : "▼") : "↕"}
-                                </span>
-                            </th>
-                            <th onClick={() => handleSort("abonos")} className="sortable-header table-desktop-only">
-                                Abonos
+                            <th onClick={() => handleSort("abonos")} className="sortable-header">
+                                Abono
                                 <span className="sort-icon">
                                     {sortConfig?.key === "abonos" ? (sortConfig.direction === "asc" ? "▲" : "▼") : "↕"}
                                 </span>
                             </th>
-                            <th onClick={() => handleSort("pagado")} className="sortable-header table-desktop-only">
+                            <th onClick={() => handleSort("pagado")} className="sortable-header">
                                 Pagado
                                 <span className="sort-icon">
                                     {sortConfig?.key === "pagado" ? (sortConfig.direction === "asc" ? "▲" : "▼") : "↕"}
@@ -642,19 +659,11 @@ export default function TripReservations() {
                                 <td>
                                     <span className="record-person-name">{res.user_name}</span>
                                 </td>
-                                <td>{formatDate(res.trip_date)}</td>
-                                <td className="table-desktop-only">${res.adelanto.toLocaleString()}</td>
-                                <td className="table-desktop-only">
-                                    ${res.abonos.toLocaleString()}
-                                    {res.num_pagos > 0 && (
-                                        <div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
-                                            {res.num_pagos} pago{res.num_pagos === 1 ? "" : "s"}
-                                        </div>
-                                    )}
-                                </td>
-                                <td className="table-desktop-only">${res.pagado.toLocaleString()}</td>
+                                <td>{(res.trips || []).map((trip: any) => <div key={trip.trip_id}>{formatDate(trip.trip_date)}</div>)}</td>
+                                <td>${Number(res.abonos).toLocaleString()}</td>
+                                <td>${Number(res.pagado).toLocaleString()}</td>
                                 <td>
-                                    {res.saldo > 0 ? (
+                                    {Number(res.saldo) > 0 ? (
                                         <span style={{
                                             display: "inline-block",
                                             background: "var(--danger, #e74c3c)",
@@ -664,7 +673,7 @@ export default function TripReservations() {
                                             fontSize: "0.82rem",
                                             fontWeight: 600,
                                         }}>
-                                            ${res.saldo.toLocaleString()}
+                                            ${Number(res.saldo).toLocaleString()}
                                         </span>
                                     ) : (
                                         <span style={{ color: "var(--success, #27ae60)", fontWeight: 600 }}>Saldado</span>
@@ -672,10 +681,10 @@ export default function TripReservations() {
                                 </td>
                                 <td>
                                   <RecordActions>
-                                    <ViewRecordButton label="Ver reserva" onClick={() => setDetail(res)} />
+                                    <ViewRecordButton label={`Ver pagos de ${res.user_name}`} onClick={() => openMemberReservations(res, "view")} />
                                     {canManage && <>
-                                      <button className="btn secondary btn-icon" onClick={() => handleEdit(res)} aria-label="Editar"><IoCreateOutline /></button>
-                                      <button className="btn secondary btn-icon danger-outline" onClick={() => handleDelete(res)} aria-label="Cancelar reserva"><IoTrashOutline /></button>
+                                      <button className="btn secondary btn-icon" onClick={() => openMemberReservations(res, "edit")} aria-label="Editar"><IoCreateOutline /></button>
+                                      <button className="btn secondary btn-icon danger-outline" onClick={() => openMemberReservations(res, "delete")} aria-label="Cancelar reserva"><IoTrashOutline /></button>
                                     </>}
                                   </RecordActions>
                                 </td>
@@ -718,15 +727,41 @@ export default function TripReservations() {
           </div>
         </form>
       </FormModal>}
-      {detail && <RecordDetails title="Detalles de la reserva" onClose={() => setDetail(null)} fields={[
-        ["Miembro", detail.user_name],
-        ["Documento", detail.user_document],
-        ["Viaje", formatDate(detail.trip_date)],
-        ["Adelanto", `$${Number(detail.adelanto).toLocaleString()}`],
-        ["Abonos", `$${Number(detail.abonos).toLocaleString()}`],
-        ["Pagado", `$${Number(detail.pagado).toLocaleString()}`],
-        ["Saldo", `$${Number(detail.saldo).toLocaleString()}`]
-      ]} />}
+      {selectedMember && <FormModal title={`${memberReservationsMode === "view" ? "Pagos y reservas de" : memberReservationsMode === "edit" ? "Editar reserva ·" : "Cancelar reserva ·"} ${selectedMember.user_name}`} onClose={closeMemberReservations}>
+        {memberReservationsLoading && <p role="status">Cargando viajes y pagos…</p>}
+        {memberReservationsError && <p role="alert">{memberReservationsError}</p>}
+        {!memberReservationsLoading && !memberReservationsError && memberReservations.length > 0 && <div className="reservation-member-details">
+          <p><strong>Documento:</strong> {selectedMember.user_document || "—"}</p>
+          {memberReservations.map((reservation) => {
+            const payments = Array.isArray(reservation.payments) ? reservation.payments : [];
+            const totalInstallments = Number(reservation.total_amortizado || 0);
+            const initialAdvance = Math.max(0, Number(reservation.advance_payment || 0) - totalInstallments);
+            return <section className="reservation-member-detail-trip" key={reservation.id}>
+              <h3>{reservation.temple_name || "Viaje al templo"} · {formatDate(reservation.trip_date)}</h3>
+              <div className="reservation-member-detail-summary">
+                <span>Adelanto inicial: <strong>${initialAdvance.toLocaleString()}</strong></span>
+                <span>Abonos: <strong>${totalInstallments.toLocaleString()}</strong></span>
+                <span>Pagado: <strong>${Number(reservation.advance_payment).toLocaleString()}</strong></span>
+                <span>Saldo: <strong>${Number(reservation.pending_payment).toLocaleString()}</strong></span>
+              </div>
+              {payments.length > 0 ? <div className="table-container reservation-member-payments">
+                <table aria-label={`Pagos del viaje ${formatDate(reservation.trip_date)}`}>
+                  <thead><tr><th>Fecha</th><th>Abono</th><th>Medio</th></tr></thead>
+                  <tbody>{payments.map((payment: any) => <tr key={payment.id}>
+                    <td>{formatDate(payment.payment_date)}</td><td>${Number(payment.payment_amount).toLocaleString()}</td><td>{payment.payment_type}</td>
+                  </tr>)}</tbody>
+                </table>
+              </div> : <p>Sin abonos registrados para este viaje.</p>}
+              {memberReservationsMode !== "view" && canManage && <div className="reservation-member-detail-actions"><RecordActions>
+                {memberReservationsMode === "edit"
+                  ? <button type="button" className="btn secondary btn-icon" aria-label="Editar esta reserva" onClick={() => { closeMemberReservations(); handleEdit(reservation); }}><IoCreateOutline aria-hidden="true" /></button>
+                  : <button type="button" className="btn secondary btn-icon danger-outline" aria-label="Cancelar esta reserva" onClick={() => handleDelete(reservation)}><IoTrashOutline aria-hidden="true" /></button>}
+              </RecordActions></div>}
+            </section>;
+          })}
+        </div>}
+        {!memberReservationsLoading && !memberReservationsError && !memberReservations.length && <p>Este miembro no tiene reservas registradas.</p>}
+      </FormModal>}
         </div>
     );
 }

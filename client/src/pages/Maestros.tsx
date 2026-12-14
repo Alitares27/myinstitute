@@ -1,7 +1,7 @@
 import RecordActions from "../components/RecordActions";
 import { TABLE_PAGE_SIZE } from "../shared/constants";
 import Pagination from "../components/Pagination";
-import { ViewRecordButton, RecordDetails } from "../components/RecordDetails";
+import { ViewRecordButton } from "../components/RecordDetails";
 import LeaderPermissions from "../components/LeaderPermissions";
 import type { AppModule } from "../shared/constants";
 import FormModal from "../components/FormModal";
@@ -11,6 +11,7 @@ import api from "../api";
 import {
   IoSchoolOutline,
   IoPersonOutline,
+  IoPeopleOutline,
   IoCreateOutline,
   IoTrashOutline,
   IoBookOutline,
@@ -43,7 +44,7 @@ interface TeacherItem {
   role: string;
   specialty: string;
   created_at?: string;
-  courses: Array<{ id: number; title: string; description?: string }>;
+  courses: Array<{ id: number; title: string; description?: string; student_count?: number }>;
 }
 
 export default function Maestros() {
@@ -699,10 +700,9 @@ export default function Maestros() {
               <th className="sortable-header" onClick={() => requestSort("specialty")}>
                 Especialidad {sortConfig?.key === "specialty" && (sortConfig.direction === "asc" ? "▲" : "▼")}
               </th>
-              <th className="sortable-header table-desktop-only" onClick={() => requestSort("courses_count")}>
+              <th className="sortable-header" onClick={() => requestSort("courses_count")}>
                 Cursos Dictados {sortConfig?.key === "courses_count" && (sortConfig.direction === "asc" ? "▲" : "▼")}
               </th>
-              <th scope="col" className="table-desktop-only">Contacto</th>
               <th style={{ textAlign: "right" }}>Acciones</th>
             </tr>
           </thead>
@@ -721,23 +721,7 @@ export default function Maestros() {
                       </span>
                     </td>
 
-                    <td className="table-desktop-only">
-                      {teacher.courses && teacher.courses.length > 0 ? (
-                        <div className="courses-pills-list">
-                          {teacher.courses.map((course) => (
-                            <span key={course.id} className="course-pill" title={course.title}>
-                              <IoBookOutline /> {course.title}
-                            </span>
-                          ))}
-                        </div>
-                      ) : (
-                        <span className="course-pill-empty">
-                          Sin cursos asignados
-                        </span>
-                      )}
-                    </td>
-
-                    <td className="table-desktop-only"><div>{teacher.email || "—"}</div><div className="text-muted">{teacher.telefono || "—"}</div></td>
+                    <td>{teacher.courses?.length || 0}</td>
                     <td>
                       <RecordActions>
                         <ViewRecordButton label="Ver maestro" onClick={() => setDetail(teacher)} />
@@ -774,7 +758,7 @@ export default function Maestros() {
               })
             ) : (
               <tr>
-                <td colSpan={5} style={{ textAlign: "center", padding: "2.5rem 1rem", color: "var(--text-muted)" }}>
+                <td colSpan={4} style={{ textAlign: "center", padding: "2.5rem 1rem", color: "var(--text-muted)" }}>
                   <IoSchoolOutline style={{ fontSize: "2.5rem", marginBottom: "0.5rem", opacity: 0.5 }} />
                   <p style={{ margin: 0, fontSize: "1rem" }}>
                     {searchQuery || filterSpecialty || filterCourse
@@ -860,13 +844,24 @@ export default function Maestros() {
           </div>
         </div>
       )}
-      {detail && <RecordDetails title="Detalles del maestro" onClose={() => setDetail(null)} fields={[
-        ["Maestro", detail.name],
-        ["Especialidad", detail.specialty || "General"],
-        ["Correo", detail.email],
-        ["Teléfono", detail.telefono],
-        ["Cursos", detail.courses?.map(course => course.title).join(", ") || "Sin cursos asignados"]
-      ]} />}
+      {detail && <FormModal title="Detalles del maestro" onClose={() => setDetail(null)} className="teacher-details-modal">
+        <dl className="record-details">
+          <div><dt>Maestro</dt><dd>{detail.name}</dd></div>
+          <div><dt>Especialidad</dt><dd>{detail.specialty || "General"}</dd></div>
+          <div><dt>Correo</dt><dd>{detail.email || "—"}</dd></div>
+          <div><dt>Teléfono</dt><dd>{detail.telefono || "—"}</dd></div>
+        </dl>
+        <section className="teacher-course-details">
+          <h3>Cursos que dicta <span>{detail.courses?.length || 0}</span></h3>
+          {detail.courses?.length ? <ul>
+            {detail.courses.map(course => <li key={course.id}>
+              <strong><IoBookOutline aria-hidden="true" /> {course.title}</strong>
+              {course.description && <p>{course.description}</p>}
+              <span className="teacher-course-student-count"><IoPeopleOutline aria-hidden="true" /> {Number(course.student_count || 0)} {Number(course.student_count || 0) === 1 ? "miembro registrado" : "miembros registrados"}</span>
+            </li>)}
+          </ul> : <p>Este maestro no tiene cursos asignados.</p>}
+        </section>
+      </FormModal>}
     </div>
   );
 }

@@ -25,7 +25,7 @@ export default function Miembros() {
     const [editorOpen, setEditorOpen] = useState(false), [editing, setEditing] = useState<Member | null>(null), [selected, setSelected] = useState<number | null>(null), [revision, setRevision] = useState(0);
     const [passwordOpen, setPasswordOpen] = useState(false);
     const [password, setPassword] = useState({ current: "", next: "", confirm: "" }), [passwordBusy, setPasswordBusy] = useState(false);
-    const admin = me?.role === 'admin', canManage=canManageModule(me,'miembros'), profileView = me?.role === 'student' || searchParams.get('view') === 'profile';
+    const admin = me?.role === 'admin', canManage = canManageModule(me, 'miembros'), profileView = me?.role === 'student' || searchParams.get('view') === 'profile';
     const directory = usePagedList<Member>("/users/members", { page: currentPage, limit: 10, search: search || undefined, role: roleFilter || undefined, profile: profileFilter || undefined, sort: sort.key, direction: sort.direction }, !!me && !profileView);
     useEffect(() => { let active = true; const controller = new AbortController(); api.get('/users/me', { signal: controller.signal }).then(({ data }) => { if (active) { setMe(data); localStorage.setItem('user', JSON.stringify(data)); } }).catch(() => { if (active) setError('No se pudo cargar la cuenta'); }).finally(() => { if (active) setLoading(false); }); return () => { active = false; controller.abort(); }; }, []);
 
@@ -54,15 +54,15 @@ export default function Miembros() {
             <MemberDetails id={me.id} viewerId={me.id} viewerRole={me.role} revision={revision} />
             <button type="button" className="btn secondary" onClick={() => { setError(""); setPasswordOpen(true); }}>Cambiar contraseña</button>
             {passwordOpen && <FormModal title="Cambiar contraseña" onClose={closePassword} busy={passwordBusy}>
-            {error && <p role="alert">{error}</p>}
-            <form onSubmit={changePassword}><fieldset disabled={passwordBusy} className="miembros-fields miembros-password">
-                <label>Contraseña actual<input name="currentPassword" type="password" autoComplete="current-password" required value={password.current} onChange={e => setPassword(previous => ({ ...previous, current: e.target.value }))} /></label>
-                <label>Nueva contraseña<input name="newPassword" type="password" autoComplete="new-password" required minLength={6} value={password.next} onChange={e => setPassword(previous => ({ ...previous, next: e.target.value }))} /></label>
-                <label>Confirmar nueva contraseña<input name="confirmPassword" type="password" autoComplete="new-password" required minLength={6} value={password.confirm} onChange={e => setPassword(previous => ({ ...previous, confirm: e.target.value }))} /></label>
-                <button className="btn primary" type="submit">{passwordBusy ? 'Guardando...' : 'Guardar'}</button>
-            </fieldset></form></FormModal>}
+                {error && <p role="alert">{error}</p>}
+                <form onSubmit={changePassword}><fieldset disabled={passwordBusy} className="miembros-fields miembros-password">
+                    <label>Contraseña actual<input name="currentPassword" type="password" autoComplete="current-password" required value={password.current} onChange={e => setPassword(previous => ({ ...previous, current: e.target.value }))} /></label>
+                    <label>Nueva contraseña<input name="newPassword" type="password" autoComplete="new-password" required minLength={6} value={password.next} onChange={e => setPassword(previous => ({ ...previous, next: e.target.value }))} /></label>
+                    <label>Confirmar nueva contraseña<input name="confirmPassword" type="password" autoComplete="new-password" required minLength={6} value={password.confirm} onChange={e => setPassword(previous => ({ ...previous, confirm: e.target.value }))} /></label>
+                    <button className="btn primary" type="submit">{passwordBusy ? 'Guardando...' : 'Guardar'}</button>
+                </fieldset></form></FormModal>}
         </> : <>
-            {canManage && editorOpen && <MemberEditor key={editing?.id || 'new'} member={editing} onSave={save} onCancel={() => { setEditorOpen(false); setEditing(null); }} onRemoveStudent={admin?removeStudent:undefined} />}
+            {canManage && editorOpen && <MemberEditor key={editing?.id || 'new'} member={editing} onSave={save} onCancel={() => { setEditorOpen(false); setEditing(null); }} onRemoveStudent={admin ? removeStudent : undefined} />}
             <div className="miembros-toolbar"><label className="miembros-search"><IoSearchOutline aria-hidden="true" /><input aria-label="Buscar miembros" type="search" name="member_search" placeholder="Buscar miembros..." value={search} onChange={e => filter(setSearch, e.target.value)} /></label>
                 {admin && <div className="miembros-filters"><select aria-label="Rol de acceso" name="role_filter" value={roleFilter} onChange={e => filter(setRoleFilter, e.target.value)}><option value="">Todos los roles</option>{Object.entries(MEMBER_ROLES).map(([role, label]) => <option key={role} value={role}>{label}</option>)}</select>
                     <select aria-label="Tipo de registro" name="profile_filter" value={profileFilter} onChange={e => filter(setProfileFilter, e.target.value)}><option value="">Todos los registros</option><option value="student">Estudiantes</option><option value="teacher">Docentes</option></select></div>}
@@ -70,12 +70,12 @@ export default function Miembros() {
             {directory.error && <p role="alert">{directory.error}</p>}{directory.loading && <p role="status">Actualizando miembros...</p>}
             <p className="miembros-count">{directory.total} miembros encontrados</p>
             <div className="table-container"><table><thead><tr>
-                <th><button className="miembros-sort" type="button" onClick={() => requestSort('name')}>Nombre</button></th><th>Documento</th><th className="table-desktop-only"><button className="miembros-sort" type="button" onClick={() => requestSort('grade')}>Organización</button></th><th scope="col" className="table-desktop-only">Contacto</th><th scope="col" className="table-desktop-only">Rol de acceso</th><th>Acciones</th>
+                <th><button className="miembros-sort" type="button" onClick={() => requestSort('name')}>Nombre</button></th><th>Doc.</th><th className="table-desktop-only"><button className="miembros-sort" type="button" onClick={() => requestSort('grade')}>Organización</button></th><th scope="col" className="table-desktop-only">Contacto</th><th scope="col" className="table-desktop-only">Roles</th><th>Acciones</th>
             </tr></thead><tbody>{directory.items.map(member => <tr key={member.id}>
                 <td>{member.name}</td><td>{member.document || '—'}</td><td className="table-desktop-only">{member.grade || '—'}</td>
                 <td className="table-desktop-only"><div>{member.email || '—'}</div><div className="text-muted">{member.telefono || '—'}</div></td><td className="table-desktop-only">{MEMBER_ROLES[member.role]}</td>
                 <td><RecordActions><button type="button" className="btn secondary btn-icon" title="Ver ficha" onClick={() => setSelected(member.id)} aria-label={`Ver ficha de ${member.name}`}><IoEyeOutline aria-hidden="true" /></button>
-                    {(admin||(canManage&&member.role==='student')) && <><button type="button" className="btn secondary btn-icon" title="Editar" onClick={() => { setEditing(member); setEditorOpen(true); }} aria-label={`Editar ${member.name}`}><IoCreateOutline aria-hidden="true" /></button>{admin&&<button type="button" className="btn btn-icon miembros-delete" title="Eliminar" disabled={member.id === me.id} onClick={() => removeMember(member)} aria-label={`Eliminar ${member.name}`}><IoTrashOutline aria-hidden="true" /></button>}</>}
+                    {(admin || (canManage && member.role === 'student')) && <><button type="button" className="btn secondary btn-icon" title="Editar" onClick={() => { setEditing(member); setEditorOpen(true); }} aria-label={`Editar ${member.name}`}><IoCreateOutline aria-hidden="true" /></button>{admin && <button type="button" className="btn btn-icon miembros-delete" title="Eliminar" disabled={member.id === me.id} onClick={() => removeMember(member)} aria-label={`Eliminar ${member.name}`}><IoTrashOutline aria-hidden="true" /></button>}</>}
                 </RecordActions></td></tr>)}</tbody></table></div>
             {!directory.loading && !directory.items.length && <p>No hay miembros para los filtros seleccionados.</p>}
             <Pagination currentPage={currentPage} totalPages={totalPages} onChange={setCurrentPage} />

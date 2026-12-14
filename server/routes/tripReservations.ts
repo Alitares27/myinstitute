@@ -1,7 +1,7 @@
 import { asyncRouter } from "../middleware/asyncRouter";
 import { Router } from "express";
 import {
-  getReservations, reservationOptions, reservationReport,
+  getReservations, getReservationsGrouped, getMemberReservationDetails, reservationOptions, reservationReport,
   createReservation,
   updateReservation,
   deleteReservation
@@ -12,6 +12,8 @@ const router = asyncRouter();
 
 router.get("/options", verifyToken, requireModuleAccess("reservar-viajes", "pagos-templos"), adminOrTeacher, reservationOptions);
 router.get("/report", verifyToken, requireModuleAccess("reservar-viajes"), adminOrTeacher, reservationReport);
+router.get("/grouped", verifyToken, requireModuleAccess("reservar-viajes"), adminOrTeacher, getReservationsGrouped);
+router.get("/member/:userId/records", verifyToken, requireModuleAccess("reservar-viajes"), adminOrTeacher, getMemberReservationDetails);
 router.get("/", verifyToken, requireModuleAccess("reservar-viajes"), adminOrTeacher, getReservations);
 router.post("/", verifyToken, requireModuleAccess("reservar-viajes"), adminOrFinance, createReservation);
 router.put("/:id", verifyToken, requireModuleAccess("reservar-viajes"), adminOrFinance, updateReservation);

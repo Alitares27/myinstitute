@@ -258,6 +258,34 @@
   font-weight: 600;
 }
 
+.attendance-count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.25rem;
+  min-height: 2rem;
+  padding: .25rem .6rem;
+  border-radius: 999px;
+  background: var(--primary-light);
+  color: var(--text-main);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.attendance-details-table { max-height: min(55vh, 34rem); overflow: auto; }
+.attendance-details-filter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(10rem, 1.5fr) auto;
+  align-items: center;
+  gap: .75rem;
+  margin-bottom: .75rem;
+}
+.attendance-details-filter label { color: var(--text-secondary); font-size: .875rem; font-weight: 650; }
+.attendance-details-filter span { color: var(--text-muted); font-size: .8rem; white-space: nowrap; }
+
+@media (max-width: 600px) {
+  .attendance-details-filter { grid-template-columns: minmax(0, 1fr); gap: .35rem; }
+}
+
 .status-badge-modern.present {
   background: rgba(52, 199, 89, 0.12);
   color: var(--success);

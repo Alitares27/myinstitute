@@ -1,7 +1,7 @@
 import RecordActions from "../components/RecordActions";
 import { TABLE_PAGE_SIZE } from "../shared/constants";
 import Pagination from "../components/Pagination";
-import { RecordDetails, ViewRecordButton } from "../components/RecordDetails";
+import { ViewRecordButton } from "../components/RecordDetails";
 import { confirmAppAction } from "../components/AppDialogHost";
 import { isAndroidApp } from "../utils/androidReports";
 import FormModal from "../components/FormModal";
@@ -19,8 +19,6 @@ import {
   IoTrashOutline,
   IoCheckmarkCircle,
   IoPeopleOutline,
-  IoSchoolOutline,
-  IoBookmarkOutline,
   IoCheckmarkDoneOutline,
 } from "react-icons/io5";
 import { TbBooks } from "react-icons/tb";
@@ -35,10 +33,16 @@ import { obtenerEstudiantes, obtenerCursos, obtenerTemas } from "../utils/client
 import "../styles/Asistencia.css";
 
 const ITEMS_PER_PAGE = TABLE_PAGE_SIZE;
+type StudentAttendanceGroup = { id: number; student_id: number; student_name: string; attendance_count: number; latest_date: string };
+type AttendanceActionMode = "view" | "edit" | "delete";
 
 export default function Attendance() {
 
-  const [detail, setDetail] = useState<AttendanceRecord | null>(null);
+  const [selectedStudentId, setSelectedStudentId] = useState<number | null>(null);
+  const [studentRecords, setStudentRecords] = useState<AttendanceRecord[]>([]);
+  const [studentRecordsLoading, setStudentRecordsLoading] = useState(false);
+  const [studentRecordsError, setStudentRecordsError] = useState("");
+  const [attendanceActionMode, setAttendanceActionMode] = useState<AttendanceActionMode>("view");
   const [editing, setEditing] = useState<AttendanceRecord | null>(null);
   const [saving, setSaving] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
@@ -59,13 +63,13 @@ export default function Attendance() {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchParams] = useSearchParams();
   const [studentFilter, setStudentFilter] = useState(searchParams.get("student_id") || "");
-  const [courseFilter, setCourseFilter] = useState("");
+  const [studentRecordsCourseFilter, setStudentRecordsCourseFilter] = useState("");
   const [dateFilter, setDateFilter] = useState("");
   const [showReportModal, setShowReportModal] = useState(false);
 
   const [currentPage, setCurrentPage] = useState(1);
   const [sortConfig, setSortConfig] = useState<{ key: string; direction: SortDirection } | null>({
-    key: "date",
+    key: "latest_date",
     direction: "desc",
   });
 
@@ -108,15 +112,48 @@ export default function Attendance() {
     return allTopics.filter((t) => t.course_id === Number(form.course_id));
   }, [allTopics, form.course_id]);
 
-  const listParams = { page: currentPage, limit: ITEMS_PER_PAGE, student_id: studentFilter || undefined, course_id: courseFilter || undefined, date: dateFilter || undefined, search: searchQuery || undefined, sort: sortConfig?.key, direction: sortConfig?.direction };
-  const page = usePagedList<AttendanceRecord>("/attendance", listParams);
+  const listParams = { page: currentPage, limit: ITEMS_PER_PAGE, student_id: studentFilter || undefined, date: dateFilter || undefined, search: searchQuery || undefined, sort: sortConfig?.key, direction: sortConfig?.direction };
+  const page = usePagedList<StudentAttendanceGroup>("/attendance/grouped", listParams);
   const attendance = page.items;
   const currentRecords = attendance;
   const totalPages = Math.max(1, Math.ceil(page.total / ITEMS_PER_PAGE));
   const stats = { totalPresent: 0, uniqueStudents: 0, activeCourses: 0, todayCount: 0, ...page.summary };
   const studentsById = useMemo(() => new Map(students.map(student => [student.id, student])), [students]);
-  const coursesById = useMemo(() => new Map(courses.map(course => [course.id, course])), [courses]);
+  const studentRecordCourses = useMemo(() => {
+    const unique = new Map<number, string>();
+    studentRecords.forEach((record) => unique.set(Number(record.course_id), record.course || "Curso"));
+    return [...unique.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  }, [studentRecords]);
+  const visibleStudentRecords = useMemo(() => studentRecordsCourseFilter
+    ? studentRecords.filter((record) => String(record.course_id) === studentRecordsCourseFilter)
+    : studentRecords, [studentRecords, studentRecordsCourseFilter]);
   useEffect(() => { if (currentPage > totalPages) setCurrentPage(totalPages); }, [currentPage, totalPages]);
+
+  useEffect(() => {
+    if (selectedStudentId == null) return;
+    const controller = new AbortController();
+    setStudentRecords([]);
+    setStudentRecordsError("");
+    setStudentRecordsLoading(true);
+    api.get<AttendanceRecord[]>(`/attendance/student/${selectedStudentId}/records`, { signal: controller.signal })
+      .then(({ data }) => setStudentRecords(data))
+      .catch(() => { if (!controller.signal.aborted) setStudentRecordsError("No se pudo cargar el historial del estudiante."); })
+      .finally(() => { if (!controller.signal.aborted) setStudentRecordsLoading(false); });
+    return () => controller.abort();
+  }, [selectedStudentId]);
+
+  function openStudentRecords(studentId: number, mode: AttendanceActionMode) {
+    setStudentRecordsCourseFilter("");
+    setAttendanceActionMode(mode);
+    setSelectedStudentId(studentId);
+  }
+
+  function closeStudentRecords() {
+    setSelectedStudentId(null);
+    setAttendanceActionMode("view");
+    setStudentRecords([]);
+    setStudentRecordsCourseFilter("");
+  }
 
   const handleSort = (key: string) => {
     setCurrentPage(1);
@@ -141,6 +178,7 @@ export default function Attendance() {
     if (!await confirmAppAction("¿Eliminar esta asistencia?")) return;
     try {
       await api.delete(`/attendance/${record.id}`);
+      setStudentRecords((previous) => previous.filter((item) => item.id !== record.id));
       page.refresh();
     } catch {
       alert("No se pudo eliminar la asistencia.");
@@ -497,21 +535,6 @@ export default function Attendance() {
             title="Filtrar por fecha"
           />
 
-          <select
-            value={courseFilter}
-            onChange={(e) => {
-              setCourseFilter(e.target.value);
-              setCurrentPage(1);
-            }}
-          >
-            <option value="">Todos los cursos ({courses.length})</option>
-            {courses.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.title}
-              </option>
-            ))}
-          </select>
-
           {role !== "student" && (
             <select
               value={studentFilter}
@@ -535,82 +558,48 @@ export default function Attendance() {
         <table aria-label="Registros de asistencia">
           <thead>
             <tr>
-              {role === "student" && <th className="table-mobile-only" scope="col">Miembro</th>}
-              {role !== "student" && (
-                <th scope="col" onClick={() => handleSort("student_name")} className="sortable-header" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); handleSort("student_name"); } }} aria-sort={sortConfig?.key === "student_name" ? (sortConfig.direction === "asc" ? "ascending" : "descending") : "none"}>
-                  Miembro
-                  <span className="sort-icon">
-                    {sortConfig?.key === "student_name" ? (sortConfig.direction === "asc" ? "▲" : "▼") : "↕"}
-                  </span>
-                </th>
-              )}
-              <th scope="col" onClick={() => handleSort("course_title")} className="sortable-header" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); handleSort("course_title"); } }} aria-sort={sortConfig?.key === "course_title" ? (sortConfig.direction === "asc" ? "ascending" : "descending") : "none"}>
-                Curso
+              <th scope="col" onClick={() => handleSort("student_name")} className="sortable-header" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); handleSort("student_name"); } }} aria-sort={sortConfig?.key === "student_name" ? (sortConfig.direction === "asc" ? "ascending" : "descending") : "none"}>
+                Miembro
                 <span className="sort-icon">
-                  {sortConfig?.key === "course_title" ? (sortConfig.direction === "asc" ? "▲" : "▼") : "↕"}
+                  {sortConfig?.key === "student_name" ? (sortConfig.direction === "asc" ? "▲" : "▼") : "↕"}
                 </span>
               </th>
-              <th scope="col" onClick={() => handleSort("date")} className="sortable-header table-desktop-only" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); handleSort("date"); } }} aria-sort={sortConfig?.key === "date" ? (sortConfig.direction === "asc" ? "ascending" : "descending") : "none"}>
-                Fecha
+              <th scope="col" onClick={() => handleSort("attendance_count")} className="sortable-header" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); handleSort("attendance_count"); } }} aria-sort={sortConfig?.key === "attendance_count" ? (sortConfig.direction === "asc" ? "ascending" : "descending") : "none"}>
+                N° Asistencias
                 <span className="sort-icon">
-                  {sortConfig?.key === "date" ? (sortConfig.direction === "asc" ? "▲" : "▼") : "↕"}
+                  {sortConfig?.key === "attendance_count" ? (sortConfig.direction === "asc" ? "▲" : "▼") : "↕"}
                 </span>
               </th>
-              <th scope="col" onClick={() => handleSort("status")} className="sortable-header table-desktop-only" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); handleSort("status"); } }} aria-sort={sortConfig?.key === "status" ? (sortConfig.direction === "asc" ? "ascending" : "descending") : "none"}>
-                Estado
+              <th scope="col" onClick={() => handleSort("latest_date")} className="sortable-header" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); handleSort("latest_date"); } }} aria-sort={sortConfig?.key === "latest_date" ? (sortConfig.direction === "asc" ? "ascending" : "descending") : "none"}>
+                Última asistencia
                 <span className="sort-icon">
-                  {sortConfig?.key === "status" ? (sortConfig.direction === "asc" ? "▲" : "▼") : "↕"}
+                  {sortConfig?.key === "latest_date" ? (sortConfig.direction === "asc" ? "▲" : "▼") : "↕"}
                 </span>
               </th>
-              <th scope="col" className="table-desktop-only">Capítulo</th>
               <th scope="col">Acciones</th>
             </tr>
           </thead>
           <tbody>
             {currentRecords.length > 0 ? (
-              currentRecords.map((a) => {
-                const student = studentsById.get(a.student_id);
-                const course = coursesById.get(a.course_id);
-
-                return (
-                  <tr key={a.id}>
-                    {role === "student" && <td className="table-mobile-only">{a.student || student?.name || "—"}</td>}
-                    {role !== "student" && (
-                      <td>
-                        <span className="record-person-name">{student?.name || a.student || "Miembro sin nombre"}</span>
-                      </td>
-                    )}
-                    <td>
-                      <span className="course-pill-badge">
-                        <TbBooks /> {course?.title || "Curso"}
-                      </span>
-                    </td>
-                    <td className="table-desktop-only">{formatDate(a.date)}</td>
-                    <td className="table-desktop-only">
-                      <span className={`status-badge-modern ${a.status === "Present" ? "present" : "absent"}`}>
-                        <IoCheckmarkCircle /> {a.status === "Present" ? "Presente" : "Ausente"}
-                      </span>
-                    </td>
-                    <td className="table-desktop-only">
-                      <span className="topic-tag-modern">
-                        <IoBookmarkOutline /> {a.topic || "—"}
-                      </span>
-                    </td>
+              currentRecords.map((student) => (
+                  <tr key={student.student_id}>
+                    <td><span className="record-person-name">{student.student_name || "Miembro sin nombre"}</span></td>
+                    <td><span className="attendance-count-badge">{student.attendance_count}</span></td>
+                    <td>{formatDate(student.latest_date)}</td>
                     <td>
                       <RecordActions>
-                        <ViewRecordButton label="Ver asistencia" onClick={() => setDetail(a)} />
+                        <ViewRecordButton label={`Ver asistencias de ${student.student_name}`} onClick={() => openStudentRecords(student.student_id, "view")} />
                         {(role === "admin" || role === "teacher") && <>
-                          <button type="button" className="btn secondary btn-icon" aria-label="Editar" onClick={() => openEdit(a)}><IoCreateOutline aria-hidden="true" /></button>
-                          <button type="button" className="btn secondary btn-icon danger-outline" aria-label="Eliminar" onClick={() => void deleteAttendance(a)}><IoTrashOutline aria-hidden="true" /></button>
+                          <button type="button" className="btn secondary btn-icon" aria-label="Editar asistencia" onClick={() => openStudentRecords(student.student_id, "edit")}><IoCreateOutline aria-hidden="true" /></button>
+                          <button type="button" className="btn secondary btn-icon danger-outline" aria-label="Eliminar asistencia" onClick={() => openStudentRecords(student.student_id, "delete")}><IoTrashOutline aria-hidden="true" /></button>
                         </>}
                       </RecordActions>
                     </td>
                   </tr>
-                );
-              })
+              ))
             ) : (
               <tr>
-                <td colSpan={role !== "student" ? 6 : 5} style={{ textAlign: "center", padding: "2.5rem 1rem", color: "var(--text-muted)" }}>
+                <td colSpan={4} style={{ textAlign: "center", padding: "2.5rem 1rem", color: "var(--text-muted)" }}>
                   <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.5rem" }}>
                     <IoCalendarOutline style={{ fontSize: "2rem", opacity: 0.5 }} />
                     <p style={{ margin: 0, fontSize: "0.95rem" }}>No se encontraron registros de asistencia con los filtros seleccionados.</p>
@@ -623,23 +612,53 @@ export default function Attendance() {
       </div>
 
       <Pagination currentPage={currentPage} totalPages={totalPages} onChange={setCurrentPage} />
+      {selectedStudentId != null && <FormModal
+        title={`${attendanceActionMode === "view" ? "Asistencias de" : attendanceActionMode === "edit" ? "Editar asistencia ·" : "Eliminar asistencia ·"} ${students.find((student) => Number(student.id) === selectedStudentId)?.name || studentRecords[0]?.student || "estudiante"}`}
+        onClose={closeStudentRecords}
+      >
+        {studentRecordsLoading && <p role="status">Cargando asistencias…</p>}
+        {studentRecordsError && <p role="alert">{studentRecordsError}</p>}
+        {!studentRecordsLoading && !studentRecordsError && studentRecords.length > 0 && <>
+          <div className="attendance-details-filter">
+            <label htmlFor="attendance-detail-course-filter">Filtrar por curso</label>
+            <select id="attendance-detail-course-filter" value={studentRecordsCourseFilter} onChange={(event) => setStudentRecordsCourseFilter(event.target.value)}>
+              <option value="">Todos los cursos ({studentRecords.length})</option>
+              {studentRecordCourses.map(([courseId, courseName]) => <option key={courseId} value={courseId}>{courseName}</option>)}
+            </select>
+            <span>{visibleStudentRecords.length} de {studentRecords.length} asistencias</span>
+          </div>
+          <div className="table-container attendance-details-table">
+            <table aria-label="Historial de asistencias del estudiante">
+              <thead><tr><th>Fecha</th><th>Curso</th><th>Estado</th><th>Capítulo</th>{attendanceActionMode !== "view" && (role === "admin" || role === "teacher") && <th>Acciones</th>}</tr></thead>
+              <tbody>{visibleStudentRecords.map((record) => <tr key={record.id}>
+                <td>{formatDate(record.date)}</td>
+                <td>{record.course || "—"}</td>
+                <td><span className={`status-badge-modern ${record.status === "Present" ? "present" : "absent"}`}>
+                  <IoCheckmarkCircle /> {record.status === "Present" ? "Presente" : "Ausente"}
+                </span></td>
+                <td>{record.topic || "—"}</td>
+                {attendanceActionMode !== "view" && (role === "admin" || role === "teacher") && <td><RecordActions>
+                  {attendanceActionMode === "edit"
+                    ? <button type="button" className="btn secondary btn-icon" aria-label="Editar este registro" onClick={() => { closeStudentRecords(); openEdit(record); }}><IoCreateOutline aria-hidden="true" /></button>
+                    : <button type="button" className="btn secondary btn-icon danger-outline" aria-label="Eliminar este registro" onClick={() => void deleteAttendance(record)}><IoTrashOutline aria-hidden="true" /></button>}
+                </RecordActions></td>}
+              </tr>)}</tbody>
+            </table>
+          </div>
+          {!visibleStudentRecords.length && <p>No hay asistencias para el curso seleccionado.</p>}
+        </>}
+        {!studentRecordsLoading && !studentRecordsError && !studentRecords.length && <p>Este estudiante no tiene registros de asistencia.</p>}
+      </FormModal>}
       {showReportModal && <ReportFilterModal
         title="Imprimir asistencias"
         description="Elige el curso para incluir sus asistencias en el informe."
         label="Curso"
         allLabel="Todos los cursos"
-        initialValue={courseFilter}
+        initialValue=""
         options={courses.map(course => ({ value: String(course.id), label: course.title }))}
         onClose={() => setShowReportModal(false)}
         onPrint={handlePrintAttendanceReport}
       />}
-      {detail && <RecordDetails title="Detalles de asistencia" onClose={() => setDetail(null)} fields={[
-        ["Miembro", detail.student || studentsById.get(detail.student_id)?.name],
-        ["Curso", detail.course || coursesById.get(detail.course_id)?.title],
-        ["Fecha", formatDate(detail.date)],
-        ["Estado", detail.status === "Present" ? "Presente" : "Ausente"],
-        ["Capítulo", detail.topic],
-      ]} />}
     </div>
   );
 }

@@ -1,16 +1,15 @@
 import RecordActions from "../components/RecordActions";
 import { TABLE_PAGE_SIZE } from "../shared/constants";
 import Pagination from "../components/Pagination";
-import { ViewRecordButton, RecordDetails } from "../components/RecordDetails";
+import { ViewRecordButton } from "../components/RecordDetails";
 import { IoAddOutline } from "react-icons/io5";
 import { isAndroidApp } from "../utils/androidReports";
 import FormModal from "../components/FormModal";
 import { confirmAppAction } from "../components/AppDialogHost";
 import { useSearchParams } from "react-router-dom";
 import { usePagedList } from "../hooks/usePagedList";
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState } from "react";
 import api from "../api";
-import { FaPlus } from "react-icons/fa";
 import { IoCreateOutline, IoTrashOutline, IoPrintOutline, IoPeopleOutline, IoSchoolOutline, IoSearchOutline } from "react-icons/io5";
 import { FiBarChart2 } from "react-icons/fi";
 import { TbBooks } from "react-icons/tb";
@@ -23,7 +22,11 @@ import "../styles/calificaciones.css";
 
 export default function Grades() {
 
-  const [detail, setDetail] = useState<{ student_name: string; course_title: string; grade: number; grade_type: string; created_at: string } | null>(null);
+  const [selectedStudent, setSelectedStudent] = useState<any | null>(null);
+  const [studentGrades, setStudentGrades] = useState<any[]>([]);
+  const [studentGradesLoading, setStudentGradesLoading] = useState(false);
+  const [studentGradesError, setStudentGradesError] = useState("");
+  const [studentGradesMode, setStudentGradesMode] = useState<"view" | "edit" | "delete">("view");
   const [formOpen, setFormOpen] = useState(false);
   const [students, setStudents] = useState<any[]>([]);
   const [courses, setCourses] = useState<any[]>([]);
@@ -71,12 +74,12 @@ export default function Grades() {
     }
   };
 
-  const listParams={page:currentPage,limit:recordsPerPage,student_id:filterStudent||undefined,grade_type:filterType||undefined,search:searchQuery||undefined,sort:sortConfig?.key,direction:sortConfig?.direction};
-  const page=usePagedList<any>("/grades",listParams);
-  const currentRecords=page.items;
-  const totalPages=Math.max(1,Math.ceil(page.total/recordsPerPage));
-  useEffect(()=>{setCurrentPage(1);},[filterStudent,filterType,searchQuery,sortConfig]);
-  useEffect(()=>{if(currentPage>totalPages)setCurrentPage(totalPages);},[currentPage,totalPages]);
+  const listParams = { page: currentPage, limit: recordsPerPage, student_id: filterStudent || undefined, grade_type: filterType || undefined, search: searchQuery || undefined, sort: sortConfig?.key, direction: sortConfig?.direction };
+  const page = usePagedList<any>("/grades/grouped", listParams);
+  const currentRecords = page.items;
+  const totalPages = Math.max(1, Math.ceil(page.total / recordsPerPage));
+  useEffect(() => { setCurrentPage(1); }, [filterStudent, filterType, searchQuery, sortConfig]);
+  useEffect(() => { if (currentPage > totalPages) setCurrentPage(totalPages); }, [currentPage, totalPages]);
 
   const requestSort = (key: string) => {
     setSortConfig((prev) =>
@@ -84,6 +87,30 @@ export default function Grades() {
         ? { key, direction: prev.direction === "asc" ? "desc" : "asc" }
         : { key, direction: "asc" }
     );
+  };
+
+  useEffect(() => {
+    if (!selectedStudent?.student_id) return;
+    const controller = new AbortController();
+    setStudentGrades([]);
+    setStudentGradesError("");
+    setStudentGradesLoading(true);
+    api.get<any[]>(`/grades/student/${selectedStudent.student_id}/records`, { signal: controller.signal })
+      .then(({ data }) => setStudentGrades(data))
+      .catch(() => { if (!controller.signal.aborted) setStudentGradesError("No se pudieron cargar las calificaciones del miembro."); })
+      .finally(() => { if (!controller.signal.aborted) setStudentGradesLoading(false); });
+    return () => controller.abort();
+  }, [selectedStudent?.student_id]);
+
+  const openStudentGrades = (student: any, mode: "view" | "edit" | "delete" = "view") => {
+    setStudentGradesMode(mode);
+    setSelectedStudent(student);
+  };
+
+  const closeStudentGrades = () => {
+    setSelectedStudent(null);
+    setStudentGrades([]);
+    setStudentGradesMode("view");
   };
 
   const resetForm = () => setForm({ id: "", student_id: "", course_id: "", grade: "", grade_type: "examen" });
@@ -106,7 +133,7 @@ export default function Grades() {
   };
 
   const handleEditClick = (record: any) => {
-      setFormOpen(true);
+    setFormOpen(true);
     setForm({
       id: record.id,
       student_id: record.student_id.toString(),
@@ -120,32 +147,33 @@ export default function Grades() {
     if (!await confirmAppAction("¿Seguro que deseas eliminar esta calificación?")) return;
     try {
       await api.delete(`/grades/${id}`);
+      setStudentGrades((current) => current.filter((grade) => Number(grade.id) !== Number(id)));
       page.refresh();
     } catch {
       setError("Error al eliminar el registro.");
     }
   };
 
-  const averageGrade=page.summary.averageGrade==null?"N/A":Number(page.summary.averageGrade).toFixed(2);
-  const distinctCourses=Number(page.summary.distinctCourses||0);
-  const distinctStudents=Number(page.summary.distinctStudents||0);
+  const averageGrade = page.summary.averageGrade == null ? "N/A" : Number(page.summary.averageGrade).toFixed(2);
+  const distinctCourses = Number(page.summary.distinctCourses || 0);
+  const distinctStudents = Number(page.summary.distinctStudents || page.total || 0);
 
   const handlePrintGradesReport = async () => {
-    const printWindow=isAndroidApp() ? null : window.open("","_blank");if (!printWindow && !isAndroidApp()) return;
+    const printWindow = isAndroidApp() ? null : window.open("", "_blank"); if (!printWindow && !isAndroidApp()) return;
     try {
-    const {data:filteredGrades}=await api.get<any[]>("/grades/report",{params:listParams});
-    let body = "";
-    const hasData = filteredGrades.length > 0;
+      const { data: filteredGrades } = await api.get<any[]>("/grades/report", { params: listParams });
+      let body = "";
+      const hasData = filteredGrades.length > 0;
 
-    if (hasData) {
-      const numericGrades = filteredGrades
-        .map((g) => parseFloat(g.grade))
-        .filter((val) => !isNaN(val));
-      const averageGrade = numericGrades.length > 0
-        ? (numericGrades.reduce((a, b) => a + b, 0) / numericGrades.length).toFixed(2)
-        : "N/A";
+      if (hasData) {
+        const numericGrades = filteredGrades
+          .map((g) => parseFloat(g.grade))
+          .filter((val) => !isNaN(val));
+        const averageGrade = numericGrades.length > 0
+          ? (numericGrades.reduce((a, b) => a + b, 0) / numericGrades.length).toFixed(2)
+          : "N/A";
 
-      body += `
+        body += `
         <table>
           <thead>
             <tr>
@@ -159,8 +187,8 @@ export default function Grades() {
           <tbody>
       `;
 
-      filteredGrades.forEach((g) => {
-        body += `
+        filteredGrades.forEach((g) => {
+          body += `
           <tr>
             ${role !== "student" ? `<td>${g.student_name || "-"}</td>` : ""}
             <td>${g.course_title || "-"}</td>
@@ -169,38 +197,38 @@ export default function Grades() {
             <td>${formatDate(g.created_at)}</td>
           </tr>
         `;
-      });
+        });
 
-      body += `
+        body += `
           </tbody>
         </table>
         <div class="summary-box" style="margin-top: 16px;">
           📊 <strong>Total de registros:</strong> ${filteredGrades.length} &nbsp;|&nbsp; <strong>Promedio general:</strong> ${averageGrade}
         </div>
       `;
-    } else {
-      body += `<p style="text-align: center; color: #666; margin-top: 20px;">No hay calificaciones registradas para los filtros seleccionados.</p>`;
-    }
+      } else {
+        body += `<p style="text-align: center; color: #666; margin-top: 20px;">No hay calificaciones registradas para los filtros seleccionados.</p>`;
+      }
 
-    const studentObj = students.find((s) => s.id.toString() === filterStudent);
-    const studentName = filterStudent && studentObj ? studentObj.name : "Todos los miembros";
-    const typeLabel = filterType ? filterType : "Todos los tipos";
-    const subtitle = role !== "student" ? `Estudiante: ${studentName} | Tipo: ${typeLabel}` : `Tipo: ${typeLabel}`;
+      const studentObj = students.find((s) => s.id.toString() === filterStudent);
+      const studentName = filterStudent && studentObj ? studentObj.name : "Todos los miembros";
+      const typeLabel = filterType ? filterType : "Todos los tipos";
+      const subtitle = role !== "student" ? `Estudiante: ${studentName} | Tipo: ${typeLabel}` : `Tipo: ${typeLabel}`;
 
-    await openPrintWindow(
-      "Reporte de Calificaciones",
-      subtitle,
-      body,printWindow
-    );
-    }catch{printWindow?.close();setError("No se pudo generar el reporte");}
+      await openPrintWindow(
+        "Reporte de Calificaciones",
+        subtitle,
+        body, printWindow
+      );
+    } catch { printWindow?.close(); setError("No se pudo generar el reporte"); }
   };
 
   if (loading || (!page.loaded && page.loading)) {
     return (
       <div className="calificaciones-page">
         {page.error && <p role="alert">{page.error}</p>}
-      {page.loading && page.loaded && <p role="status">Actualizando resultados...</p>}
-      <div className="calificaciones-header">
+        {page.loading && page.loaded && <p role="status">Actualizando resultados...</p>}
+        <div className="calificaciones-header">
           <div className="calificaciones-header-info">
             <h1>
               <span className="page-title-icon">
@@ -299,7 +327,7 @@ export default function Grades() {
             <IoSchoolOutline />
           </div>
           <div className="asistencia-stat-content">
-            <h3>{page.total}</h3>
+            <h3>{Number(page.summary.totalGrades ?? page.total)}</h3>
             <p>{role !== "student" ? "Total Calificaciones" : "Mis Calificaciones"}</p>
           </div>
         </div>
@@ -441,38 +469,17 @@ export default function Grades() {
         <table aria-label="Calificaciones de estudiantes">
           <thead>
             <tr>
-              {role === "student" && <th className="table-mobile-only" scope="col">Estudiante</th>}
-              {role !== "student" && (
-                <th scope="col" onClick={() => requestSort("student_name")} className="sortable-header" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); requestSort("student_name"); } }} aria-sort={sortConfig?.key === "student_name" ? (sortConfig.direction === "asc" ? "ascending" : "descending") : "none"}>
-                  Estudiante
-                  <span className="sort-icon">
-                    {sortConfig?.key === "student_name" ? (sortConfig.direction === "asc" ? "▲" : "▼") : "↕"}
-                  </span>
-                </th>
-              )}
-              <th scope="col" onClick={() => requestSort("course_title")} className="sortable-header" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); requestSort("course_title"); } }} aria-sort={sortConfig?.key === "course_title" ? (sortConfig.direction === "asc" ? "ascending" : "descending") : "none"}>
-                Curso
-                <span className="sort-icon">
-                  {sortConfig?.key === "course_title" ? (sortConfig.direction === "asc" ? "▲" : "▼") : "↕"}
-                </span>
+              <th scope="col" onClick={() => requestSort("student_name")} className="sortable-header" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); requestSort("student_name"); } }}>
+                Miembro <span className="sort-icon">{sortConfig?.key === "student_name" ? (sortConfig.direction === "asc" ? "▲" : "▼") : "↕"}</span>
               </th>
-              <th scope="col" onClick={() => requestSort("grade")} className="sortable-header table-desktop-only" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); requestSort("grade"); } }} aria-sort={sortConfig?.key === "grade" ? (sortConfig.direction === "asc" ? "ascending" : "descending") : "none"}>
-                Nota
-                <span className="sort-icon">
-                  {sortConfig?.key === "grade" ? (sortConfig.direction === "asc" ? "▲" : "▼") : "↕"}
-                </span>
+              <th scope="col" onClick={() => requestSort("course_count")} className="sortable-header" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); requestSort("course_count"); } }}>
+                Cursos <span className="sort-icon">{sortConfig?.key === "course_count" ? (sortConfig.direction === "asc" ? "▲" : "▼") : "↕"}</span>
               </th>
-              <th scope="col" onClick={() => requestSort("grade_type")} className="sortable-header table-desktop-only" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); requestSort("grade_type"); } }} aria-sort={sortConfig?.key === "grade_type" ? (sortConfig.direction === "asc" ? "ascending" : "descending") : "none"}>
-                Tipo
-                <span className="sort-icon">
-                  {sortConfig?.key === "grade_type" ? (sortConfig.direction === "asc" ? "▲" : "▼") : "↕"}
-                </span>
+              <th scope="col" onClick={() => requestSort("gpa")} className="sortable-header" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); requestSort("gpa"); } }}>
+                Promedio <span className="sort-icon">{sortConfig?.key === "gpa" ? (sortConfig.direction === "asc" ? "▲" : "▼") : "↕"}</span>
               </th>
-              <th scope="col" onClick={() => requestSort("created_at")} className="sortable-header table-desktop-only" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); requestSort("created_at"); } }} aria-sort={sortConfig?.key === "created_at" ? (sortConfig.direction === "asc" ? "ascending" : "descending") : "none"}>
-                Fecha
-                <span className="sort-icon">
-                  {sortConfig?.key === "created_at" ? (sortConfig.direction === "asc" ? "▲" : "▼") : "↕"}
-                </span>
+              <th scope="col" onClick={() => requestSort("latest_grade_at")} className="sortable-header" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); requestSort("latest_grade_at"); } }}>
+                Última calificación <span className="sort-icon">{sortConfig?.key === "latest_grade_at" ? (sortConfig.direction === "asc" ? "▲" : "▼") : "↕"}</span>
               </th>
               <th scope="col">Acciones</th>
             </tr>
@@ -480,26 +487,19 @@ export default function Grades() {
 
           <tbody>
             {currentRecords.length > 0 ? (
-              currentRecords.map((g) => (
-                <tr key={g.id}>
-                  {role === "student" ? (
-                    <td className="table-mobile-only">{g.student_name || "—"}</td>
-                  ) : (
-                    <td>
-                      <span className="record-person-name">{g.student_name}</span>
-                    </td>
-                  )}
-                  <td>{g.course_title}</td>
-                  <td className="table-desktop-only"><strong>{g.grade}</strong></td>
-                  <td className="table-desktop-only">{g.grade_type}</td>
-                  <td className="table-desktop-only">{formatDate(g.created_at)}</td>
+              currentRecords.map((student) => (
+                <tr key={student.student_id}>
+                  <td><span className="record-person-name">{student.student_name || "—"}</span></td>
+                  <td>{student.course_count}</td>
+                  <td><strong>{Number(student.gpa).toFixed(2)}</strong></td>
+                  <td>{formatDate(student.latest_grade_at)}</td>
 
                   <td>
                     <RecordActions>
-                      <ViewRecordButton label="Ver calificación" onClick={() => setDetail(g)} />
+                      <ViewRecordButton label={`Ver calificaciones de ${student.student_name}`} onClick={() => openStudentGrades(student, "view")} />
                       {role !== "student" && <>
-                        <button className="btn secondary btn-icon" onClick={() => handleEditClick(g)} aria-label="Editar"><IoCreateOutline /></button>
-                        <button className="btn secondary btn-icon danger-outline" onClick={() => handleDelete(g.id)} aria-label="Eliminar"><IoTrashOutline /></button>
+                        <button className="btn secondary btn-icon" onClick={() => openStudentGrades(student, "edit")} aria-label="Editar"><IoCreateOutline /></button>
+                        <button className="btn secondary btn-icon danger-outline" onClick={() => openStudentGrades(student, "delete")} aria-label="Eliminar"><IoTrashOutline /></button>
                       </>}
                     </RecordActions>
                   </td>
@@ -507,7 +507,7 @@ export default function Grades() {
               ))
             ) : (
               <tr>
-                <td colSpan={role !== "student" ? 6 : 5}>Sin registros.</td>
+                <td colSpan={5}>Sin registros.</td>
               </tr>
             )}
           </tbody>
@@ -517,13 +517,24 @@ export default function Grades() {
       <Pagination currentPage={currentPage} totalPages={totalPages} onChange={setCurrentPage} />
 
       {error && !formOpen && <p>{error}</p>}
-      {detail && <RecordDetails title="Detalle de calificación" onClose={() => setDetail(null)} fields={[
-        ["Estudiante", detail.student_name],
-        ["Curso", detail.course_title],
-        ["Nota", detail.grade],
-        ["Tipo", detail.grade_type],
-        ["Fecha", formatDate(detail.created_at)]
-      ]} />}
+      {selectedStudent && <FormModal title={`${studentGradesMode === "view" ? "Calificaciones de" : studentGradesMode === "edit" ? "Editar calificación ·" : "Eliminar calificación ·"} ${selectedStudent.student_name}`} onClose={closeStudentGrades}>
+        {studentGradesLoading && <p role="status">Cargando calificaciones…</p>}
+        {studentGradesError && <p role="alert">{studentGradesError}</p>}
+        {!studentGradesLoading && !studentGradesError && studentGrades.length > 0 && <div className="table-container attendance-details-table">
+          <table aria-label={`Calificaciones de ${selectedStudent.student_name}`}>
+            <thead><tr><th>Curso</th><th>Nota</th><th>Tipo</th><th>Fecha</th>{studentGradesMode !== "view" && role !== "student" && <th>Acciones</th>}</tr></thead>
+            <tbody>{studentGrades.map((grade) => <tr key={grade.id}>
+              <td>{grade.course_title || "—"}</td><td><strong>{grade.grade}</strong></td><td>{grade.grade_type}</td><td>{formatDate(grade.created_at)}</td>
+              {studentGradesMode !== "view" && role !== "student" && <td><RecordActions>
+                {studentGradesMode === "edit"
+                  ? <button type="button" className="btn secondary btn-icon" aria-label="Editar esta calificación" onClick={() => { closeStudentGrades(); handleEditClick(grade); }}><IoCreateOutline aria-hidden="true" /></button>
+                  : <button type="button" className="btn secondary btn-icon danger-outline" aria-label="Eliminar esta calificación" onClick={() => void handleDelete(grade.id)}><IoTrashOutline aria-hidden="true" /></button>}
+              </RecordActions></td>}
+            </tr>)}</tbody>
+          </table>
+        </div>}
+        {!studentGradesLoading && !studentGradesError && !studentGrades.length && <p>Este miembro no tiene calificaciones registradas.</p>}
+      </FormModal>}
     </div>
   );
 }

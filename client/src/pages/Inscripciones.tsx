@@ -1,4 +1,5 @@
 import RecordActions from "../components/RecordActions";
+import { ViewRecordButton } from "../components/RecordDetails";
 import { TABLE_PAGE_SIZE } from "../shared/constants";
 import Pagination from "../components/Pagination";
 import { useTablePagination } from "../hooks/useTablePagination";
@@ -48,6 +49,8 @@ export default function Enrollments() {
   const [searchParams] = useSearchParams();
   const [studentFilter, setStudentFilter] = useState<string>(searchParams.get("student_id") || "");
   const [courseFilter, setCourseFilter] = useState<string>("");
+  const [selectedStudentId, setSelectedStudentId] = useState<number | null>(null);
+  const [studentModalMode, setStudentModalMode] = useState<"view" | "edit" | "delete">("view");
 
   const [currentPage, setCurrentPage] = useState(1);
   const [sortConfig, setSortConfig] = useState<SortConfig>({ key: "student_name", direction: "asc" });
@@ -59,7 +62,7 @@ export default function Enrollments() {
 
   const [selectedCurso, setSelectedCurso] = useState<any | null>(null);
   const [topics, setTopics] = useState<any[]>([]);
-  const topicPage=useTablePagination(topics,selectedCurso?.id);
+  const topicPage = useTablePagination(topics, selectedCurso?.id);
   const [loadingTopics, setLoadingTopics] = useState(false);
   const [topicForm, setTopicForm] = useState({ title: "", description: "", order_index: "" });
   const [editingTopicId, setEditingTopicId] = useState<number | null>(null);
@@ -141,8 +144,8 @@ export default function Enrollments() {
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       data = data.filter((e) => {
-        const student = students.find((s) => s.id === e.student_id);
-        const course = courses.find((c) => c.id === e.course_id);
+        const student = students.find((s) => Number(s.id) === Number(e.student_id));
+        const course = courses.find((c) => Number(c.id) === Number(e.course_id));
         const studentName = (student?.name || "").toLowerCase();
         const studentEmail = (student?.email || "").toLowerCase();
         const courseTitle = (course?.title || "").toLowerCase();
@@ -153,40 +156,52 @@ export default function Enrollments() {
     return data;
   }, [enrollments, role, studentFilter, courseFilter, searchQuery, students, courses]);
 
-  const sortedEnrollments = useMemo(() => {
-    if (!sortConfig) return filteredEnrollments;
-
-    const { key, direction } = sortConfig;
-
-    return [...filteredEnrollments].sort((a, b) => {
-      let aValue: any = a[key];
-      let bValue: any = b[key];
-
-      if (key === "student_name" || key === "student_id") {
-        aValue = students.find((s) => s.id === a.student_id)?.name || "";
-        bValue = students.find((s) => s.id === b.student_id)?.name || "";
-      } else if (key === "course_title" || key === "course_id") {
-        aValue = courses.find((c) => c.id === a.course_id)?.title || "";
-        bValue = courses.find((c) => c.id === b.course_id)?.title || "";
+  const groupedEnrollments = useMemo(() => {
+    const groups = new Map<number, { studentId: number; studentName: string; enrollments: any[] }>();
+    filteredEnrollments.forEach((enrollment) => {
+      const studentId = Number(enrollment.student_id);
+      if (!groups.has(studentId)) {
+        const student = students.find((item) => Number(item.id) === studentId);
+        groups.set(studentId, { studentId, studentName: student?.name || "Miembro sin nombre", enrollments: [] });
       }
+      groups.get(studentId)!.enrollments.push(enrollment);
+    });
 
-      if (typeof aValue === "string") {
-        return direction === "asc"
-          ? aValue.localeCompare(bValue)
-          : bValue.localeCompare(aValue);
-      }
-
-      if (aValue < bValue) return direction === "asc" ? -1 : 1;
-      if (aValue > bValue) return direction === "asc" ? 1 : -1;
-      return 0;
+    const { key, direction } = sortConfig ?? { key: "student_name", direction: "asc" as const };
+    const rows = [...groups.values()];
+    return rows.sort((a, b) => {
+      const aValue = key === "course_title"
+        ? a.enrollments.map((en) => courses.find((course) => Number(course.id) === Number(en.course_id))?.title || "").sort().join(", ")
+        : a.studentName;
+      const bValue = key === "course_title"
+        ? b.enrollments.map((en) => courses.find((course) => Number(course.id) === Number(en.course_id))?.title || "").sort().join(", ")
+        : b.studentName;
+      const comparison = aValue.localeCompare(bValue);
+      return direction === "asc" ? comparison : -comparison;
     });
   }, [filteredEnrollments, sortConfig, students, courses]);
 
-  const totalPages = Math.ceil(sortedEnrollments.length / ITEMS_PER_PAGE) || 1;
+  const allCoursesForSelectedStudent = useMemo(() => {
+    if (selectedStudentId == null) return [];
+    return enrollments
+      .filter((enrollment) => Number(enrollment.student_id) === selectedStudentId)
+      .sort((a, b) => String(b.enrollment_date || "").localeCompare(String(a.enrollment_date || "")));
+  }, [enrollments, selectedStudentId]);
+
+  const selectedStudent = selectedStudentId == null
+    ? null
+    : students.find((student) => Number(student.id) === selectedStudentId) ?? null;
+
+  const openStudentModal = (studentId: number, mode: "view" | "edit" | "delete") => {
+    setStudentModalMode(mode);
+    setSelectedStudentId(studentId);
+  };
+
+  const totalPages = Math.ceil(groupedEnrollments.length / ITEMS_PER_PAGE) || 1;
   const paginatedEnrollments = useMemo(() => {
     const start = (currentPage - 1) * ITEMS_PER_PAGE;
-    return sortedEnrollments.slice(start, start + ITEMS_PER_PAGE);
-  }, [sortedEnrollments, currentPage]);
+    return groupedEnrollments.slice(start, start + ITEMS_PER_PAGE);
+  }, [groupedEnrollments, currentPage]);
 
   const resetForm = () => {
     setForm({ id: "", student_id: "", course_id: "" });
@@ -225,7 +240,7 @@ export default function Enrollments() {
   };
 
   const handleEdit = (en: any) => {
-      setFormOpen(true);
+    setFormOpen(true);
     setForm({
       id: en.id,
       student_id: String(en.student_id),
@@ -655,76 +670,46 @@ export default function Enrollments() {
           <thead>
             <tr>
               <th scope="col" onClick={() => handleSort("student_name")} className="sortable-header" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); handleSort("student_name"); } }} aria-sort={sortConfig?.key === "student_name" ? (sortConfig.direction === "asc" ? "ascending" : "descending") : "none"}>
-                Estudiante / Miembro
+                Miembro
                 <span className="sort-icon">
                   {sortConfig?.key === "student_name" ? (sortConfig.direction === "asc" ? "▲" : "▼") : "↕"}
                 </span>
               </th>
               <th scope="col" onClick={() => handleSort("course_title")} className="sortable-header" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); handleSort("course_title"); } }} aria-sort={sortConfig?.key === "course_title" ? (sortConfig.direction === "asc" ? "ascending" : "descending") : "none"}>
-                Curso Asignado
+                Registrados
                 <span className="sort-icon">
                   {sortConfig?.key === "course_title" ? (sortConfig.direction === "asc" ? "▲" : "▼") : "↕"}
                 </span>
               </th>
-              <th scope="col" className="table-desktop-only">Fecha de matrícula</th>
-              {role === "admin" && <th scope="col" style={{ width: "120px", textAlign: "center" }}>Acciones</th>}
+              <th scope="col">Última matrícula</th>
+              <th scope="col" style={{ width: "5rem", textAlign: "center" }}>Acciones</th>
             </tr>
           </thead>
 
           <tbody>
             {paginatedEnrollments.length > 0 ? (
-              paginatedEnrollments.map((en) => {
-                const student = students.find((s) => s.id === en.student_id);
-                const course = courses.find((c) => c.id === en.course_id);
-
-                return (
-                  <tr key={en.id}>
-                    <td>
-                      <span className="record-person-name">{student?.name || "Miembro sin nombre"}</span>
-                    </td>
-
-                    <td>
-                      <div style={{ display: "flex", flexDirection: "column", gap: "4px", alignItems: "flex-start" }}>
-                        <span className="course-pill-badge">
-                          <TbBooks /> {course?.title || "Curso no encontrado"}
-                        </span>
-                        {course?.teacher_name && (
-                          <span className="teacher-tag">
-                            <IoSchoolOutline /> {course.teacher_name}
-                          </span>
-                        )}
-                      </div>
-                    </td>
-
-                    <td className="table-desktop-only">{formatDate(en.enrollment_date)}</td>
-                    {role === "admin" && (
-                      <td style={{ textAlign: "center" }}>
-                        <RecordActions>
-                          <button
-                            className="btn secondary btn-icon"
-                            onClick={() => handleEdit(en)}
-                            aria-label="Editar Matrícula"
-                            title="Editar Matrícula"
-                          >
-                            <IoCreateOutline />
-                          </button>
-                          <button
-                            className="btn secondary btn-icon danger-outline"
-                            onClick={() => handleDelete(en.id)}
-                            aria-label="Eliminar Matrícula"
-                            title="Eliminar Matrícula"
-                          >
-                            <IoTrashOutline />
-                          </button>
-                        </RecordActions>
-                      </td>
-                    )}
-                  </tr>
-                );
+              paginatedEnrollments.map((group) => {
+                const allStudentEnrollments = enrollments.filter((enrollment) => Number(enrollment.student_id) === group.studentId);
+                const latestEnrollment = allStudentEnrollments.reduce((latest: any, enrollment: any) =>
+                  !latest || String(enrollment.enrollment_date || "") > String(latest.enrollment_date || "") ? enrollment : latest, null);
+                return <tr key={group.studentId}>
+                  <td><span className="record-person-name">{group.studentName}</span></td>
+                  <td><span className="enrollment-student-course-count">{allStudentEnrollments.length} {allStudentEnrollments.length === 1 ? "curso" : "cursos"}</span></td>
+                  <td>{formatDate(latestEnrollment?.enrollment_date)}</td>
+                  <td style={{ textAlign: "center" }}>
+                    <RecordActions>
+                      <ViewRecordButton label={`Ver matrículas de ${group.studentName}`} onClick={() => openStudentModal(group.studentId, "view")} />
+                      {role === "admin" && <>
+                        <button className="btn secondary btn-icon" onClick={() => openStudentModal(group.studentId, "edit")} aria-label="Editar Matrícula" title="Editar Matrícula"><IoCreateOutline /></button>
+                        <button className="btn secondary btn-icon danger-outline" onClick={() => openStudentModal(group.studentId, "delete")} aria-label="Eliminar Matrícula" title="Eliminar Matrícula"><IoTrashOutline /></button>
+                      </>}
+                    </RecordActions>
+                  </td>
+                </tr>;
               })
             ) : (
               <tr>
-                <td colSpan={role === "admin" ? 4 : 3} style={{ textAlign: "center", padding: "2.5rem 1rem", color: "var(--text-muted)" }}>
+                <td colSpan={4} style={{ textAlign: "center", padding: "2.5rem 1rem", color: "var(--text-muted)" }}>
                   <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.5rem" }}>
                     <TbCertificate style={{ fontSize: "2rem", opacity: 0.5 }} />
                     <p style={{ margin: 0, fontSize: "0.95rem" }}>No se encontraron matrículas con los criterios especificados.</p>
@@ -737,6 +722,38 @@ export default function Enrollments() {
       </div>
 
       <Pagination currentPage={currentPage} totalPages={totalPages} onChange={setCurrentPage} />
+
+      {selectedStudentId != null && <FormModal
+        title={studentModalMode === "edit" ? `Editar matrícula · ${selectedStudent?.name || "estudiante"}` : studentModalMode === "delete" ? `Eliminar matrícula · ${selectedStudent?.name || "estudiante"}` : `Matrículas de ${selectedStudent?.name || "estudiante"}`}
+        onClose={() => { setSelectedStudentId(null); setStudentModalMode("view"); }}
+      >
+        <div className="enrollment-student-summary">
+          {selectedStudent?.grade && <div><span>Organización</span><strong>{selectedStudent.grade}</strong></div>}
+          {selectedStudent?.email && <div><span>Correo</span><strong>{selectedStudent.email}</strong></div>}
+          {selectedStudent?.telefono && <div><span>Teléfono</span><strong>{selectedStudent.telefono}</strong></div>}
+          <div><span>Cursos matriculados</span><strong>{allCoursesForSelectedStudent.length}</strong></div>
+        </div>
+        {allCoursesForSelectedStudent.length ? <div className="table-container enrollment-details-table">
+          <table aria-label={`Cursos de ${selectedStudent?.name || "estudiante"}`}>
+            <thead><tr><th>Curso</th><th>Maestro</th><th>Fecha de matrícula</th>{role === "admin" && studentModalMode !== "view" && <th>Acciones</th>}</tr></thead>
+            <tbody>
+              {allCoursesForSelectedStudent.map((enrollment) => {
+                const course = courses.find((item) => Number(item.id) === Number(enrollment.course_id));
+                return <tr key={enrollment.id}>
+                  <td><strong>{course?.title || enrollment.course_title || "Curso no disponible"}</strong>{course?.description && <small className="enrollment-course-description">{course.description}</small>}</td>
+                  <td>{course?.teacher_name || "Sin maestro asignado"}</td>
+                  <td>{formatDate(enrollment.enrollment_date)}</td>
+                  {role === "admin" && studentModalMode !== "view" && <td>
+                    {studentModalMode === "edit"
+                      ? <button className="btn secondary" onClick={() => { setSelectedStudentId(null); setStudentModalMode("view"); handleEdit(enrollment); }}>Editar</button>
+                      : <button className="btn danger" onClick={() => void handleDelete(enrollment.id)}>Eliminar</button>}
+                  </td>}
+                </tr>;
+              })}
+            </tbody>
+          </table>
+        </div> : <p>Este estudiante no tiene matrículas activas.</p>}
+      </FormModal>}
 
       {showCursosModal && !selectedCurso && (
         <FormModal title="Catálogo de cursos" onClose={() => setShowCursosModal(false)}>

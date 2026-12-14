@@ -24,7 +24,8 @@ router.get("/", verifyToken, requireModuleAccess("maestros"), async (req: AuthRe
         u.role,
         COALESCE(
           json_agg(
-            json_build_object('id', c.id, 'title', c.title, 'description', c.description)
+            json_build_object('id', c.id, 'title', c.title, 'description', c.description,
+              'student_count',(SELECT COUNT(DISTINCT e.student_id)::int FROM enrollments e JOIN students s ON s.id=e.student_id WHERE e.course_id=c.id))
           ) FILTER (WHERE c.id IS NOT NULL),
           '[]'
         ) AS courses
@@ -127,7 +128,8 @@ router.post("/", verifyToken, requireModuleAccess("maestros"), isAdmin, accountM
         u.role,
         COALESCE(
           json_agg(
-            json_build_object('id', c.id, 'title', c.title, 'description', c.description)
+            json_build_object('id', c.id, 'title', c.title, 'description', c.description,
+              'student_count',(SELECT COUNT(DISTINCT e.student_id)::int FROM enrollments e JOIN students s ON s.id=e.student_id WHERE e.course_id=c.id))
           ) FILTER (WHERE c.id IS NOT NULL),
           '[]'
         ) AS courses
@@ -199,7 +201,8 @@ router.put("/:id", verifyToken, requireModuleAccess("maestros"), isAdmin, accoun
         u.role,
         COALESCE(
           json_agg(
-            json_build_object('id', c.id, 'title', c.title, 'description', c.description)
+            json_build_object('id', c.id, 'title', c.title, 'description', c.description,
+              'student_count',(SELECT COUNT(DISTINCT e.student_id)::int FROM enrollments e JOIN students s ON s.id=e.student_id WHERE e.course_id=c.id))
           ) FILTER (WHERE c.id IS NOT NULL),
           '[]'
         ) AS courses

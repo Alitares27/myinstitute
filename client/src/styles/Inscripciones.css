@@ -127,6 +127,30 @@
   letter-spacing: 0.5px;
 }
 
+.enrollment-student-course-count { display: block; margin-top: .2rem; color: var(--text-muted); font-size: .75rem; }
+.enrollment-course-cell { display: flex; flex-direction: column; align-items: flex-start; gap: .2rem; min-width: 0; }
+.enrollment-course-cell > small { color: var(--text-muted); font-size: .76rem; }
+
+.enrollment-student-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: .65rem;
+  margin-bottom: 1rem;
+}
+.enrollment-student-summary > div {
+  display: grid;
+  gap: .15rem;
+  min-width: 0;
+  padding: .7rem .8rem;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: var(--bg-body);
+}
+.enrollment-student-summary span { color: var(--text-muted); font-size: .76rem; }
+.enrollment-student-summary strong { color: var(--text-main); overflow-wrap: anywhere; font-size: .9rem; }
+.enrollment-details-table { margin-bottom: 0; }
+.enrollment-course-description { display: block; margin-top: .2rem; color: var(--text-muted); font-weight: 400; }
+
 /* -----------------------------------------
    Form Card 
    ----------------------------------------- */
