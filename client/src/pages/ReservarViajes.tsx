@@ -50,6 +50,12 @@ export default function TripReservations() {
     const [cancellationReason, setCancellationReason] = useState("");
     const [isCancellingReservation, setIsCancellingReservation] = useState(false);
     const [role, setRole] = useState<string | null>(null);
+    const [showBatchPaymentModal, setShowBatchPaymentModal] = useState(false);
+    const [batchTripId, setBatchTripId] = useState("");
+    const [batchRows, setBatchRows] = useState<any[]>([]);
+    const [batchLoading, setBatchLoading] = useState(false);
+    const [batchSubmitting, setBatchSubmitting] = useState(false);
+    const [batchError, setBatchError] = useState("");
     const [formData, setFormData] = useState({
         user_id: "",
         trip_id: "",
@@ -119,10 +125,30 @@ export default function TripReservations() {
     const options=useReservationOptions([formData.trip_id,paymentForm.trip_id],optionsRevision);
     const reservationOptions=options.items;
     const fetchOptions=()=>{setOptionsRevision(value=>value+1);};
+    const currentMonth = businessDate().slice(0, 7);
+    const batchTrips = useMemo(() => trips.filter((trip: any) => {
+        const tripMonth = String(trip.date || "").slice(0, 7);
+        const status = String(trip.status || "").toLowerCase();
+        return tripMonth === currentMonth && !["cancelado", "cancelada", "canceled", "cancelled"].includes(status);
+    }).sort((a: any, b: any) => String(a.date).localeCompare(String(b.date))), [trips, currentMonth]);
     useEffect(() => {
         if (!canAccessModule(readSessionUser(), "reservar-viajes", false)) return;
         Promise.all([fetchUsers(), fetchTrips()]).catch(() => setListError("Error al cargar los catálogos")).finally(()=>setLoading(false));
     }, []);
+
+    useEffect(() => {
+        if (!showBatchPaymentModal || !batchTripId) { setBatchRows([]); return; }
+        const controller = new AbortController();
+        setBatchLoading(true);
+        setBatchError("");
+        api.get<any[]>("/trip-reservations/options", { params: { trip_id: batchTripId }, signal: controller.signal })
+            .then(({ data }) => setBatchRows(data.filter(row => Number(row.pending_payment) > 0).map(row => ({
+                ...row, selected: false, payment_type: "efectivo", payment_amount: ""
+            })).sort((a, b) => String(a.user_name || "").localeCompare(String(b.user_name || "")))))
+            .catch((error: any) => { if (!controller.signal.aborted) setBatchError(error.response?.data?.message || "No se pudieron cargar los miembros con saldo pendiente"); })
+            .finally(() => { if (!controller.signal.aborted) setBatchLoading(false); });
+        return () => controller.abort();
+    }, [showBatchPaymentModal, batchTripId]);
 
     useEffect(() => {
         if (!selectedMember?.user_id) return;
@@ -279,6 +305,38 @@ export default function TripReservations() {
         setShowPaymentModal(true);
     };
 
+    const openBatchPaymentModal = () => {
+        setBatchError("");
+        setBatchRows([]);
+        setBatchTripId(batchTrips[0] ? String(batchTrips[0].id) : "");
+        setShowBatchPaymentModal(true);
+    };
+    const updateBatchRow = (id: number, patch: Record<string, unknown>) => {
+        setBatchRows(rows => rows.map(row => Number(row.id) === id ? { ...row, ...patch } : row));
+    };
+    const handleBatchPaymentSubmit = async (event: React.FormEvent) => {
+        event.preventDefault();
+        setBatchError("");
+        const selected = batchRows.filter(row => row.selected);
+        if (!selected.length) { setBatchError("Selecciona al menos un miembro"); return; }
+        for (const row of selected) {
+            const amount = Number(row.payment_amount);
+            if (!Number.isFinite(amount) || amount <= 0) { setBatchError(`Ingresa un monto válido para ${row.user_name}`); return; }
+            if (amount > Number(row.pending_payment)) { setBatchError(`El monto para ${row.user_name} supera su saldo pendiente`); return; }
+        }
+        setBatchSubmitting(true);
+        try {
+            const { data } = await api.post("/temple-amortizations/batch", { payments: selected.map(row => ({
+                attendance_id: Number(row.id), payment_amount: Number(row.payment_amount), payment_type: row.payment_type
+            })) });
+            setShowBatchPaymentModal(false);
+            showAppMessage(data.message || `Se registraron ${selected.length} pagos`);
+            await Promise.all([fetchReservations(), fetchOptions()]);
+        } catch (error: any) {
+            setBatchError(error.response?.data?.message || "No se pudieron registrar los pagos");
+        } finally { setBatchSubmitting(false); }
+    };
+
     const handleClosePaymentModal = () => {
         setShowPaymentModal(false);
         setPaymentError("");
@@ -428,6 +486,7 @@ export default function TripReservations() {
                     <p>Gestión de reservas y pagos a los viajes al templo</p>
                 </div>
                 <div className="asistencia-header-actions reservation-header-actions">
+                    {role === "admin" && <button type="button" className="btn secondary" onClick={openBatchPaymentModal}>Admin</button>}
                     {canManageModule(readSessionUser(),"pagos-templos") && <button type="button" className="btn primary mobile-header-action mobile-pay" aria-label="Registrar pago" onClick={handleOpenPaymentModal}><FaPlus className="desktop-action-icon" aria-hidden="true" /><TbCoin className="mobile-only-action-icon" aria-hidden="true" /> <span>Pago</span></button>}
                     {canManage && <button type="button" className="btn primary mobile-add" aria-label="Reservar viaje" onClick={() => setFormOpen(true)}>
                         <IoAddOutline className="mobile-only-action-icon" aria-hidden="true" /> <span>Reservar</span>
@@ -705,6 +764,37 @@ export default function TripReservations() {
                 onClose={() => setShowReportModal(false)}
                 onPrint={handlePrintReport}
             />}
+      {showBatchPaymentModal && role === "admin" && <FormModal title="Pago por lotes · Admin" className="batch-payment-modal" onClose={() => { if (!batchSubmitting) setShowBatchPaymentModal(false); }} busy={batchSubmitting}>
+        <form onSubmit={handleBatchPaymentSubmit} className="batch-payment-form">
+          <div className="form-group">
+            <label htmlFor="batch-payment-trip">Viaje del mes</label>
+            <select id="batch-payment-trip" value={batchTripId} onChange={event => setBatchTripId(event.target.value)} required>
+              <option value="">Elegir viaje</option>
+              {batchTrips.map((trip: any) => <option key={trip.id} value={trip.id}>{formatDate(trip.date)}{trip.temple_name ? ` · ${trip.temple_name}` : ""}{trip.status ? ` · ${trip.status}` : ""}</option>)}
+            </select>
+            <small>Se muestran los viajes de este mes, programados o ya realizados.</small>
+          </div>
+          {batchError && <p role="alert" className="reservation-cancellation-error">{batchError}</p>}
+          {batchLoading ? <p role="status">Cargando miembros con saldo pendiente…</p> : batchTripId && batchRows.length > 0 ? <div className="table-container batch-payment-table-wrap">
+            <table className="batch-payment-table">
+              <thead><tr><th>Elegir</th><th>Miembro</th><th>Saldo</th><th>Medio de pago</th><th>Monto</th></tr></thead>
+              <tbody>{batchRows.map(row => <tr key={row.id}>
+                <td><input type="checkbox" aria-label={`Seleccionar a ${row.user_name}`} checked={row.selected} onChange={event => updateBatchRow(Number(row.id), { selected: event.target.checked })} /></td>
+                <td>{row.user_name}</td>
+                <td>${Number(row.pending_payment).toLocaleString()}</td>
+                <td><select aria-label={`Medio de pago de ${row.user_name}`} value={row.payment_type} onChange={event => updateBatchRow(Number(row.id), { payment_type: event.target.value })}>
+                  <option value="efectivo">Efectivo</option><option value="transferencia">Transferencia</option><option value="donacion">Donación</option>
+                </select></td>
+                <td><input aria-label={`Monto para ${row.user_name}`} type="number" min="0.01" max={Number(row.pending_payment)} step="0.01" value={row.payment_amount} onChange={event => updateBatchRow(Number(row.id), { payment_amount: event.target.value })} placeholder="Monto" /></td>
+              </tr>)}</tbody>
+            </table>
+          </div> : batchTripId ? <p>No hay miembros con saldo pendiente para este viaje.</p> : <p>Este mes no hay viajes disponibles para registrar pagos.</p>}
+          <div className="reservation-cancellation-actions">
+            <button type="button" className="btn cancel-btn" disabled={batchSubmitting} onClick={() => setShowBatchPaymentModal(false)}>Cancelar</button>
+            <button type="submit" className="btn primary" disabled={batchSubmitting || batchLoading || !batchRows.some(row => row.selected)}>{batchSubmitting ? "Guardando…" : "Registrar pagos"}</button>
+          </div>
+        </form>
+      </FormModal>}
       {reservationToCancel && <FormModal title="Cancelar reserva" className="reservation-cancellation-modal" onClose={() => { if (!isCancellingReservation) setReservationToCancel(null); }} busy={isCancellingReservation}>
         <form onSubmit={handleCancelReservation} className="reservation-cancellation-form">
           <div className="reservation-cancellation-warning" role="alert">

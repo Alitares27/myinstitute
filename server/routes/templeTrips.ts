@@ -13,7 +13,7 @@ router.get("/", verifyToken, requireModuleAccess("viajes-templo", "reservar-viaj
         tt.id,
         tt.temple_id,
         t.name AS temple_name,
-        tt.trip_date AS date,
+        to_char(tt.trip_date,'YYYY-MM-DD') AS date,
         tt.status,
         tt.archived_at,
         tt.cost

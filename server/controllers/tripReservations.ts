@@ -4,7 +4,7 @@ import { pool } from "../models/db";
 import { positiveId, isoDate, reservationBalance, InputError } from "../utils/validation";
 import { businessDate } from "../utils/businessDate";
 
-const reservationBase = `SELECT tr.*,u.name AS user_name,u.document AS user_document,tp.trip_date,tp.cost,tp.status AS trip_status,
+const reservationBase = `SELECT tr.*,u.name AS user_name,u.document AS user_document,to_char(tp.trip_date,'YYYY-MM-DD') AS trip_date,tp.cost,tp.status AS trip_status,
   tp.archived_at AS trip_archived_at,t.archived_at AS temple_archived_at,t.name AS temple_name
   FROM temple_attendance tr JOIN users u ON u.id=tr.user_id JOIN temple_trips tp ON tp.id=tr.trip_id JOIN temples t ON t.id=tp.temple_id`;
 const reservationSelect = `${reservationBase.replace("SELECT tr.*", "SELECT pay.total_amortizado,pay.num_pagos,tr.*")}

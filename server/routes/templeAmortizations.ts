@@ -1,10 +1,10 @@
-import { readPage, addFilters, addSearch } from "../utils/pagination";
+import { readPage, pageOptions, addFilters, addSearch } from "../utils/pagination";
 import { businessDate } from "../utils/businessDate";
 import { cents, isoDate, positiveId } from "../utils/validation";
 import { asyncRouter } from "../middleware/asyncRouter";
 import { Router, Request, Response } from "express";
 import { pool } from "../models/db";
-import { verifyToken, adminOrTeacher, adminOrFinance, AuthRequest, requireModuleAccess } from "../middleware/auth";
+import { verifyToken, adminOrTeacher, adminOrFinance, isAdmin, AuthRequest, requireModuleAccess } from "../middleware/auth";
 
 const router = asyncRouter();
 
@@ -14,16 +14,38 @@ function paymentQuery(req: AuthRequest) {
   filters.push(...addSearch(req, params, ["u.name"]));
   const where = filters.length ? ` WHERE ${filters.join(" AND ")}` : "";
   const reservations = `SELECT ta.id,ta.advance_payment,ta.pending_payment FROM temple_attendance ta JOIN users u ON u.id=ta.user_id JOIN temple_trips tt ON tt.id=ta.trip_id${where}`;
-  const paymentWhere = [...filters];
-  if (req.query.payment_type) { params.push(String(req.query.payment_type)); paymentWhere.push(`tam.payment_type=$${params.length}`); }
-  const select = `SELECT tam.id,tam.attendance_id,u.name AS miembro_nombre,tam.payment_amount,tam.payment_date,tam.payment_type,
-    ta.advance_payment AS monto_pagado_actual,ta.pending_payment AS monto_adeudado
-    FROM temple_amortizations tam JOIN temple_attendance ta ON ta.id=tam.attendance_id JOIN users u ON u.id=ta.user_id JOIN temple_trips tt ON tt.id=ta.trip_id
-    ${paymentWhere.length ? `WHERE ${paymentWhere.join(" AND ")}` : ""}`;
+  const base = paymentRowsSelect(where);
+  let select = `SELECT * FROM (${base}) payment_rows`;
+  if (req.query.payment_type) { params.push(String(req.query.payment_type)); select += ` WHERE payment_type=$${params.length}`; }
   const summary = `jsonb_build_object('totalPagado',COALESCE(SUM(payment_amount),0),'totalAdeudado',(SELECT COALESCE(SUM(pending_payment),0) FROM (${reservations}) debts),
     'totalSaldados',(SELECT COUNT(*) FROM (${reservations}) settled WHERE pending_payment=0),
     'efectivo',COALESCE(SUM(payment_amount) FILTER(WHERE payment_type='efectivo'),0),'transferencia',COALESCE(SUM(payment_amount) FILTER(WHERE payment_type='transferencia'),0),'donacion',COALESCE(SUM(payment_amount) FILTER(WHERE payment_type='donacion'),0))`;
   return { select, params, summary };
+}
+
+function paymentRowsSelect(where: string) {
+  const and = where ? " AND " : " WHERE ";
+  return `SELECT tam.id,tam.attendance_id,ta.user_id,ta.trip_id,to_char(tt.trip_date,'YYYY-MM-DD') AS trip_date,
+      t.name AS temple_name,u.name AS miembro_nombre,tam.payment_amount,
+      to_char(tam.payment_date,'YYYY-MM-DD') AS payment_date,tam.payment_type,
+      ta.advance_payment AS monto_pagado_actual,ta.pending_payment AS monto_adeudado,FALSE AS is_advance
+    FROM temple_amortizations tam
+    JOIN temple_attendance ta ON ta.id=tam.attendance_id
+    JOIN users u ON u.id=ta.user_id
+    JOIN temple_trips tt ON tt.id=ta.trip_id
+    JOIN temples t ON t.id=tt.temple_id${where}
+    UNION ALL
+    SELECT -ta.id AS id,ta.id AS attendance_id,ta.user_id,ta.trip_id,to_char(tt.trip_date,'YYYY-MM-DD') AS trip_date,
+      t.name AS temple_name,u.name AS miembro_nombre,
+      GREATEST(COALESCE(ta.advance_payment,0)-COALESCE(installments.total,0),0)::numeric AS payment_amount,
+      to_char(ta.register_date,'YYYY-MM-DD') AS payment_date,'adelanto'::text AS payment_type,
+      ta.advance_payment AS monto_pagado_actual,ta.pending_payment AS monto_adeudado,TRUE AS is_advance
+    FROM temple_attendance ta
+    JOIN users u ON u.id=ta.user_id
+    JOIN temple_trips tt ON tt.id=ta.trip_id
+    JOIN temples t ON t.id=tt.temple_id
+    LEFT JOIN LATERAL (SELECT COALESCE(SUM(payment_amount),0) AS total FROM temple_amortizations WHERE attendance_id=ta.id) installments ON true
+    ${where}${and}GREATEST(COALESCE(ta.advance_payment,0)-COALESCE(installments.total,0),0)>0`;
 }
 router.get("/report", verifyToken, requireModuleAccess("pagos-templos"), adminOrTeacher, async (req: AuthRequest, res: Response) => {
   const { select, params, summary } = paymentQuery(req);
@@ -44,6 +66,99 @@ router.get("/events", verifyToken, requireModuleAccess("auditorias"), adminOrTea
 router.get("/", verifyToken, requireModuleAccess("pagos-templos"), adminOrTeacher, async (req: AuthRequest, res: Response) => {
   const { select, params, summary } = paymentQuery(req);
   res.json(await readPage(req, select, params, { miembro_nombre: "miembro_nombre", payment_amount: "payment_amount", monto_adeudado: "monto_adeudado", payment_date: "payment_date", payment_type: "payment_type" }, "payment_date", summary));
+});
+
+router.get("/grouped", verifyToken, requireModuleAccess("pagos-templos"), adminOrTeacher, async (req: AuthRequest, res: Response) => {
+  const { select, params, summary } = paymentQuery(req);
+  const { page, limit, order, direction } = pageOptions(req, {
+    miembro_nombre: "miembro_nombre", payment_amount: "payment_amount", monto_adeudado: "monto_adeudado", trip_date: "trip_date",
+  }, "miembro_nombre");
+  const query = `WITH filtered AS NOT MATERIALIZED (${select}),
+      grouped AS (
+        SELECT user_id,trip_id,MAX(miembro_nombre) AS miembro_nombre,MAX(temple_name) AS temple_name,
+          MAX(trip_date) AS trip_date,SUM(payment_amount) AS payment_amount,
+          MAX(monto_adeudado) AS monto_adeudado,COUNT(*)::int AS payment_count,
+          MAX(id)::int AS id
+        FROM filtered GROUP BY user_id,trip_id
+      ), page_rows AS (
+        SELECT * FROM grouped ORDER BY ${order} ${direction},trip_date DESC,user_id ASC
+        LIMIT $${params.length+1} OFFSET $${params.length+2}
+      )
+    SELECT COALESCE((SELECT json_agg(row_to_json(page_rows)) FROM page_rows),'[]'::json) AS items,
+      (SELECT COUNT(*)::int FROM grouped) AS total,
+      (SELECT ${summary} FROM filtered) AS summary`;
+  const result = await pool.query(query, [...params, limit, (page-1)*limit]);
+  res.json({ ...result.rows[0], page, limit });
+});
+
+router.get("/member/:memberId/trip/:tripId/records", verifyToken, requireModuleAccess("pagos-templos"), adminOrTeacher, async (req: AuthRequest, res: Response) => {
+  const memberId = positiveId(req.params.memberId);
+  const tripId = positiveId(req.params.tripId);
+  const records = paymentRowsSelect("WHERE ta.user_id=$1 AND ta.trip_id=$2");
+  const result = await pool.query(`SELECT * FROM (${records}) payment_rows ORDER BY payment_date DESC,id DESC`, [memberId,tripId]);
+  res.json(result.rows);
+});
+
+router.post("/batch", verifyToken, isAdmin, async (req: AuthRequest, res: Response) => {
+  const payments = req.body?.payments;
+  if (!Array.isArray(payments) || payments.length === 0 || payments.length > 500) {
+    return res.status(400).json({ message: "Selecciona al menos un pago para registrar" });
+  }
+
+  let normalized: Array<{ attendance_id: number; payment_amount: number; payment_type: string }>;
+  try {
+    const seen = new Set<number>();
+    normalized = payments.map((item: any) => {
+      const attendance_id = positiveId(item?.attendance_id);
+      if (seen.has(attendance_id)) throw Object.assign(new Error("Una reserva aparece más de una vez"), { status: 400 });
+      seen.add(attendance_id);
+      const payment_amount = cents(item?.payment_amount, false) / 100;
+      const payment_type = String(item?.payment_type || "");
+      if (!["efectivo", "transferencia", "donacion"].includes(payment_type)) throw Object.assign(new Error("Medio de pago inválido"), { status: 400 });
+      return { attendance_id, payment_amount, payment_type };
+    });
+  } catch (error: any) {
+    return res.status(error.status || 400).json({ message: error.message || "Datos de pago inválidos" });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const created = [];
+    for (const payment of normalized) {
+      const result = await client.query(
+        "SELECT advance_payment,pending_payment FROM temple_attendance WHERE id=$1 FOR UPDATE",
+        [payment.attendance_id]
+      );
+      if (!result.rowCount) throw Object.assign(new Error("Una de las reservas seleccionadas ya no existe"), { status: 404 });
+      const current = result.rows[0];
+      const pendingCents = cents(current.pending_payment || 0);
+      const amountCents = cents(payment.payment_amount, false);
+      if (pendingCents <= 0 || amountCents > pendingCents) {
+        throw Object.assign(new Error("Uno de los montos supera el saldo pendiente de su reserva"), { status: 400 });
+      }
+      const newAdvance = (cents(current.advance_payment || 0) + amountCents) / 100;
+      const newPending = (pendingCents - amountCents) / 100;
+      const amortization = await client.query(
+        `INSERT INTO temple_amortizations(attendance_id,payment_amount,payment_date,payment_type)
+         VALUES($1,$2,$3,$4) RETURNING *`,
+        [payment.attendance_id, payment.payment_amount, businessDate(), payment.payment_type]
+      );
+      await client.query("UPDATE temple_attendance SET advance_payment=$1,pending_payment=$2 WHERE id=$3", [newAdvance, newPending, payment.attendance_id]);
+      await client.query(
+        "INSERT INTO financial_events(actor_id,event_type,reservation_id,payment_id,details) VALUES($1,'payment_created',$2,$3,$4::jsonb)",
+        [req.user!.id, payment.attendance_id, amortization.rows[0].id, JSON.stringify({ amount: payment.payment_amount, payment_date: businessDate(), payment_type: payment.payment_type, batch: true })]
+      );
+      created.push(amortization.rows[0]);
+    }
+    await client.query("COMMIT");
+    return res.status(201).json({ message: `Se registraron ${created.length} pagos`, payments: created });
+  } catch (error: any) {
+    try { await client.query("ROLLBACK"); } catch { }
+    return res.status(error.status || 500).json({ message: error.message || "No se pudo registrar el pago por lotes" });
+  } finally {
+    client.release();
+  }
 });
 
 router.post(

@@ -2010,6 +2010,18 @@ html.native-android .desktop-statistics { display: none !important; }
   max-width: 34rem;
 }
 
+.modal-content.batch-payment-modal { width: min(100%, 68rem); max-width: 68rem; }
+.batch-payment-form { display: grid; gap: 1rem; min-width: 0; }
+.batch-payment-form > .form-group { display: grid; gap: .4rem; }
+.batch-payment-form > .form-group small { color: var(--text-muted); }
+.batch-payment-table-wrap { max-height: min(52vh, 34rem); overflow: auto; border: 1px solid var(--border-color); border-radius: 12px; }
+.batch-payment-table { width: 100%; min-width: 48rem; border-collapse: collapse; }
+.batch-payment-table th, .batch-payment-table td { padding: .65rem .75rem; border-bottom: 1px solid var(--border-color); text-align: left; vertical-align: middle; }
+.batch-payment-table th { position: sticky; top: 0; z-index: 1; background: var(--bg-card); color: var(--text-secondary); font-size: .8rem; }
+.batch-payment-table td:first-child, .batch-payment-table th:first-child { width: 4.5rem; text-align: center; }
+.batch-payment-table input[type="checkbox"] { width: 1rem; height: 1rem; accent-color: var(--primary); }
+.batch-payment-table select, .batch-payment-table input[type="number"] { min-width: 8rem; width: 100%; }
+
 .reservation-member-details { display: grid; gap: .85rem; min-width: 0; }
 .reservation-member-details > p { margin: 0; color: var(--text-secondary); }
 .reservation-member-detail-trip {
@@ -2034,6 +2046,14 @@ html.native-android .desktop-statistics { display: none !important; }
 .reservation-member-payments table { min-width: 28rem; }
 .reservation-member-detail-trip > p { margin: 0; color: var(--text-muted); font-size: .88rem; }
 .reservation-member-detail-actions { display: flex; justify-content: flex-end; }
+
+.payment-group-trip { display: block; margin-top: .2rem; color: var(--text-muted); font-size: .78rem; font-weight: 500; }
+.payment-group-details { display: grid; gap: .4rem; margin-bottom: 1rem; padding: .85rem 1rem; border: 1px solid var(--border-color); border-radius: 14px; background: var(--bg-body); }
+.payment-group-details p { margin: 0; color: var(--text-secondary); }
+.payment-group-details p strong { color: var(--text-main); }
+.payment-group-details-table { max-width: 100%; overflow-x: auto; }
+.payment-group-details-table table { min-width: 28rem; }
+.payment-advance-note { color: var(--text-muted); font-size: .8rem; }
 
 .trip-reservations-table { table-layout: auto; width: 100%; }
 .trip-reservations-table th,
@@ -2150,6 +2170,8 @@ html:root body .ios-dialog-backdrop { z-index: 15001; }
   .modal-content.form-modal { padding: 1rem; }
   .reservation-cancellation-actions { flex-direction: column-reverse; }
   .reservation-cancellation-actions .btn { width: 100%; }
+  .modal-content.batch-payment-modal { width: min(100%, calc(100vw - 1.25rem)); }
+  .batch-payment-table { min-width: 44rem; }
 }
 
 /* Page creation floats above the navigation; report actions stay in the header. */
