@@ -306,7 +306,19 @@ test("pagination, numeric sorting, filtering and reports run as real SQL", async
     const own = await request('/api/attendance?student_id=7&search=Assigned'); assert.equal(own.data.total, 3);
     assert.equal((await request('/api/attendance/report?student_id=7')).data.length, 3);
     assert.equal((await request('/api/grades/report', { id: 42 })).data.length, 1);
-    const payments = await request('/api/temple-amortizations/report'); assert.equal(payments.status, 200); assert.equal(payments.data.items.length, 2);
+    const payments = await request('/api/temple-amortizations/report'); assert.equal(payments.status, 200); assert.equal(payments.data.items.length, 3);
+});
+test("grouped reservations filter fully paid members separately from members with balance", async () => {
+    await db.query("UPDATE temple_attendance SET pending_payment=0,advance_payment=100 WHERE id=11");
+    try {
+        const paid = await request('/api/trip-reservations/grouped?payment_status=paid');
+        const balance = await request('/api/trip-reservations/grouped?payment_status=balance');
+        assert.equal(paid.status, 200); assert.deepEqual(paid.data.items.map((row) => row.user_id), [43]);
+        assert.equal(balance.status, 200); assert.deepEqual(balance.data.items.map((row) => row.user_id), [42]);
+        assert.equal((await request('/api/trip-reservations/grouped?payment_status=unknown')).status, 400);
+    } finally {
+        await db.query("UPDATE temple_attendance SET pending_payment=100,advance_payment=0 WHERE id=11");
+    }
 });
 test("reservation page plan restricts installment aggregation to the requested page", async () => {
     await request('/api/trip-reservations?limit=1');
@@ -317,8 +329,13 @@ test("reservation page plan restricts installment aggregation to the requested p
     console.log('Isolated reservation page EXPLAIN execution: ' + plan[0]['Execution Time'] + ' ms');
 });
 test("debt includes unpaid reservations once and is independent of number/type of installments", async () => {
-    const all = await request('/api/temple-amortizations?limit=1'); assert.equal(all.status, 200); assert.equal(all.data.summary.totalAdeudado, 150); assert.equal(all.data.summary.totalPagado, 30); assert.equal(all.data.items[0].attendance_id, 10);
+    const all = await request('/api/temple-amortizations?limit=1'); assert.equal(all.status, 200); assert.equal(all.data.summary.totalAdeudado, 150); assert.equal(all.data.summary.totalPagado, 50); assert.equal(all.data.items[0].attendance_id, 10);
     const own = await request('/api/temple-amortizations?member_id=42'); assert.equal(own.data.summary.totalAdeudado, 50);
+    const memberTripRecords = await request('/api/temple-amortizations/member/42/trip/1/records');
+    assert.equal(memberTripRecords.status, 200, JSON.stringify(memberTripRecords.data));
+    assert.equal(memberTripRecords.data.length, 3);
+    assert.equal(Number(memberTripRecords.data.find((payment) => payment.is_advance).payment_amount), 20);
+    assert.equal(memberTripRecords.data[0].trip_date, "2999-12-01");
     const transfer = await request('/api/temple-amortizations?member_id=42&payment_type=transferencia'); assert.equal(transfer.status, 200); assert.equal(transfer.data.total, 1); assert.equal(transfer.data.summary.totalAdeudado, 50); assert.equal(transfer.data.summary.totalPagado, 10);
 });
 test("attendance rate uses recorded present and absent rows, not topics", async () => {
@@ -423,7 +440,7 @@ test("trip-specific statistics never include another trip's reservations or paym
   const reservations=(await request('/api/trip-reservations?trip_id=1002&limit=1')).data;
   assert.equal(reservations.total,1);assert.equal(reservations.summary.totalPaid,100);assert.equal(reservations.summary.totalPending,900);
   const payments=(await request('/api/temple-amortizations?trip_id=1002&limit=1')).data;
-  assert.equal(payments.total,1);assert.equal(Number(payments.summary.totalPagado),60);assert.equal(Number(payments.summary.totalAdeudado),900);assert.equal(Number(payments.summary.totalSaldados),0);
+  assert.equal(payments.total,2);assert.equal(Number(payments.summary.totalPagado),100);assert.equal(Number(payments.summary.totalAdeudado),900);assert.equal(Number(payments.summary.totalSaldados),0);
   assert.deepEqual((await request('/api/trip-reservations?trip_id=1&limit=1')).data.summary,beforeReservations.summary);
   assert.deepEqual((await request('/api/temple-amortizations?trip_id=1&limit=1')).data.summary,beforePayments.summary);
  }finally{await db.exec('DELETE FROM temple_amortizations WHERE id=1002;DELETE FROM temple_attendance WHERE id=1002;DELETE FROM temple_trips WHERE id=1002');}

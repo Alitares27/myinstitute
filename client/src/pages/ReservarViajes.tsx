@@ -8,7 +8,7 @@ import { IoAddOutline } from "react-icons/io5";
 import { isAndroidApp } from "../utils/androidReports";
 import FormModal from "../components/FormModal";
 import { showAppMessage } from "../components/AppDialogHost";
-import {useTripStatistics} from "../hooks/useTripStatistics";
+import { useTripStatistics } from "../hooks/useTripStatistics";
 import TripStatisticsScope from "../components/TripStatisticsScope";
 import { usePagedList } from "../hooks/usePagedList";
 import { useReservationOptions } from "../hooks/useReservationOptions";
@@ -19,7 +19,7 @@ import { FaPlus, FaMoneyBillWave, FaCalendarCheck } from "react-icons/fa";
 import { IoCreateOutline, IoTrashOutline, IoCarOutline, IoPrintOutline } from "react-icons/io5";
 import { FiMapPin, FiSearch } from "react-icons/fi";
 import { TbAlertTriangle } from "react-icons/tb";
-import { formatDate, toYMD } from "../utils/utilidadesFecha";
+import { formatCalendarDate, toYMD } from "../utils/utilidadesFecha";
 import { openPrintWindow } from "../utils/utilidadesReportes";
 import ReportFilterModal from "../components/ReportFilterModal";
 import { Skeleton } from "../components/Esqueleto";
@@ -31,7 +31,7 @@ import type { BasicUser } from "../interfaces/Common";
 const getTodayYMD = businessDate;
 
 export default function TripReservations() {
-  const canManage = canManageModule(readSessionUser(),"reservar-viajes");
+    const canManage = canManageModule(readSessionUser(), "reservar-viajes");
     const navigate = useNavigate();
     const [selectedMember, setSelectedMember] = useState<any | null>(null);
     const [memberReservations, setMemberReservations] = useState<any[]>([]);
@@ -41,9 +41,9 @@ export default function TripReservations() {
     const [formOpen, setFormOpen] = useState(false);
     const [users, setUsers] = useState<BasicUser[]>([]);
     const [trips, setTrips] = useState<Trip[]>([]);
-    const [optionsRevision,setOptionsRevision]=useState(0);
-  const [statisticsRevision,setStatisticsRevision]=useState(0);
-  const statistics=useTripStatistics(trips,"/trip-reservations",statisticsRevision);
+    const [optionsRevision, setOptionsRevision] = useState(0);
+    const [statisticsRevision, setStatisticsRevision] = useState(0);
+    const statistics = useTripStatistics(trips, "/trip-reservations", statisticsRevision);
     const [listError, setListError] = useState("");
     const [editingId, setEditingId] = useState<number | null>(null);
     const [reservationToCancel, setReservationToCancel] = useState<any | null>(null);
@@ -77,6 +77,7 @@ export default function TripReservations() {
     });
 
     const [filterTripId, setFilterTripId] = useState<string>("");
+    const [paymentStatusFilter, setPaymentStatusFilter] = useState<"" | "paid" | "balance">("");
     const [showReportModal, setShowReportModal] = useState(false);
     const [filterUserId, setFilterUserId] = useState<string>("");
     const [searchQuery, setSearchQuery] = useState("");
@@ -116,15 +117,17 @@ export default function TripReservations() {
         setTrips(data);
     };
 
-    const listParams = { page: currentPage, limit: recordsPerPage, trip_id: filterTripId || undefined,
-        user_id: filterUserId || undefined, search: searchQuery || undefined, sort: sortConfig?.key, direction: sortConfig?.direction };
-    const page=usePagedList<any>("/trip-reservations/grouped",listParams,canAccessModule(readSessionUser(), "reservar-viajes", false));
-    const reservations=page.items,totalRecords=page.total;
-    const reservationTotals={totalPaid:Number(statistics.summary.totalPaid||0),totalPending:Number(statistics.summary.totalPending||0)};
-    const fetchReservations=()=>{page.refresh();setStatisticsRevision(value=>value+1);};
-    const options=useReservationOptions([formData.trip_id,paymentForm.trip_id],optionsRevision);
-    const reservationOptions=options.items;
-    const fetchOptions=()=>{setOptionsRevision(value=>value+1);};
+    const listParams = {
+        page: currentPage, limit: recordsPerPage, trip_id: filterTripId || undefined, payment_status: paymentStatusFilter || undefined,
+        user_id: filterUserId || undefined, search: searchQuery || undefined, sort: sortConfig?.key, direction: sortConfig?.direction
+    };
+    const page = usePagedList<any>("/trip-reservations/grouped", listParams, canAccessModule(readSessionUser(), "reservar-viajes", false));
+    const reservations = page.items, totalRecords = page.total;
+    const reservationTotals = { totalPaid: Number(statistics.summary.totalPaid || 0), totalPending: Number(statistics.summary.totalPending || 0) };
+    const fetchReservations = () => { page.refresh(); setStatisticsRevision(value => value + 1); };
+    const options = useReservationOptions([formData.trip_id, paymentForm.trip_id], optionsRevision);
+    const reservationOptions = options.items;
+    const fetchOptions = () => { setOptionsRevision(value => value + 1); };
     const currentMonth = businessDate().slice(0, 7);
     const batchTrips = useMemo(() => trips.filter((trip: any) => {
         const tripMonth = String(trip.date || "").slice(0, 7);
@@ -133,7 +136,7 @@ export default function TripReservations() {
     }).sort((a: any, b: any) => String(a.date).localeCompare(String(b.date))), [trips, currentMonth]);
     useEffect(() => {
         if (!canAccessModule(readSessionUser(), "reservar-viajes", false)) return;
-        Promise.all([fetchUsers(), fetchTrips()]).catch(() => setListError("Error al cargar los catálogos")).finally(()=>setLoading(false));
+        Promise.all([fetchUsers(), fetchTrips()]).catch(() => setListError("Error al cargar los catálogos")).finally(() => setLoading(false));
     }, []);
 
     useEffect(() => {
@@ -207,8 +210,10 @@ export default function TripReservations() {
         }
 
         try {
-            const payload = { ...formData, user_id: Number(formData.user_id), trip_id: Number(formData.trip_id),
-                initial_payment: Number(formData.advance_payment || 0) };
+            const payload = {
+                ...formData, user_id: Number(formData.user_id), trip_id: Number(formData.trip_id),
+                initial_payment: Number(formData.advance_payment || 0)
+            };
             if (editingId) await api.put(`/trip-reservations/${editingId}`, payload);
             else await api.post('/trip-reservations', payload);
         } catch (error: any) {
@@ -326,9 +331,11 @@ export default function TripReservations() {
         }
         setBatchSubmitting(true);
         try {
-            const { data } = await api.post("/temple-amortizations/batch", { payments: selected.map(row => ({
-                attendance_id: Number(row.id), payment_amount: Number(row.payment_amount), payment_type: row.payment_type
-            })) });
+            const { data } = await api.post("/temple-amortizations/batch", {
+                payments: selected.map(row => ({
+                    attendance_id: Number(row.id), payment_amount: Number(row.payment_amount), payment_type: row.payment_type
+                }))
+            });
             setShowBatchPaymentModal(false);
             showAppMessage(data.message || `Se registraron ${selected.length} pagos`);
             await Promise.all([fetchReservations(), fetchOptions()]);
@@ -397,47 +404,49 @@ export default function TripReservations() {
     }, [totalPages, currentPage]);
 
     const handlePrintReport = useCallback(async (selectedTripId: string) => {
-      const printWindow = isAndroidApp() ? null : window.open("", "_blank");
-      if (!printWindow && !isAndroidApp()) { setListError("Permite las ventanas emergentes para imprimir"); return; }
-      try {
-        const { data } = await api.get('/trip-reservations/report', { params: {
-          trip_id: selectedTripId || undefined,
-          user_id: filterUserId || undefined,
-          search: searchQuery || undefined,
-        } });
-        const reportRows = data.map((r: any) => ({ ...r, pagado: Number(r.advance_payment), saldo: Number(r.pending_payment) }));
-        const groupedByDate = reportRows.reduce((acc: Record<string, { label: string; rows: any[] }>, r: any) => {
-            const dateKey = String(r.trip_date).slice(0, 10);
-            if (!acc[dateKey]) acc[dateKey] = { label: formatDate(dateKey), rows: [] };
-            acc[dateKey].rows.push(r);
-            return acc;
-        }, {} as Record<string, { label: string; rows: any[] }>);
+        const printWindow = isAndroidApp() ? null : window.open("", "_blank");
+        if (!printWindow && !isAndroidApp()) { setListError("Permite las ventanas emergentes para imprimir"); return; }
+        try {
+            const { data } = await api.get('/trip-reservations/report', {
+                params: {
+                    trip_id: selectedTripId || undefined,
+                    user_id: filterUserId || undefined,
+                    search: searchQuery || undefined,
+                }
+            });
+            const reportRows = data.map((r: any) => ({ ...r, pagado: Number(r.advance_payment), saldo: Number(r.pending_payment) }));
+            const groupedByDate = reportRows.reduce((acc: Record<string, { label: string; rows: any[] }>, r: any) => {
+                const dateKey = String(r.trip_date).slice(0, 10);
+                if (!acc[dateKey]) acc[dateKey] = { label: formatCalendarDate(dateKey), rows: [] };
+                acc[dateKey].rows.push(r);
+                return acc;
+            }, {} as Record<string, { label: string; rows: any[] }>);
 
-        const sortedDates = Object.keys(groupedByDate).sort();
+            const sortedDates = Object.keys(groupedByDate).sort();
 
-        let body = "";
-        let totalRegistrados = 0;
-        let totalPagado = 0;
-        let totalPendiente = 0;
+            let body = "";
+            let totalRegistrados = 0;
+            let totalPagado = 0;
+            let totalPendiente = 0;
 
-        sortedDates.forEach(date => {
-            const dateGroup = groupedByDate[date].rows;
-            const sortedMembers = [...dateGroup].sort((a, b) => (a.user_name || "").localeCompare(b.user_name || ""));
+            sortedDates.forEach(date => {
+                const dateGroup = groupedByDate[date].rows;
+                const sortedMembers = [...dateGroup].sort((a, b) => (a.user_name || "").localeCompare(b.user_name || ""));
 
-            totalRegistrados += dateGroup.length;
-            dateGroup.forEach((r: any) => {
-                totalPagado += r.pagado || 0;
-                totalPendiente += r.saldo || 0;
+                totalRegistrados += dateGroup.length;
+                dateGroup.forEach((r: any) => {
+                    totalPagado += r.pagado || 0;
+                    totalPendiente += r.saldo || 0;
+                });
+
+                body += `<h2>Fecha de Viaje: ${groupedByDate[date].label}</h2><table><thead><tr><th>Miembro</th><th>Documento</th><th>Pagado</th><th>Saldo</th></tr></thead><tbody>`;
+                sortedMembers.forEach(res => {
+                    body += `<tr><td>${res.user_name}</td><td>${res.user_document || "-"}</td><td>$${(res.pagado || 0).toLocaleString()}</td><td>${res.saldo > 0 ? `$${res.saldo.toLocaleString()}` : "Saldado"}</td></tr>`;
+                });
+                body += `</tbody></table>`;
             });
 
-            body += `<h2>Fecha de Viaje: ${groupedByDate[date].label}</h2><table><thead><tr><th>Miembro</th><th>Documento</th><th>Pagado</th><th>Saldo</th></tr></thead><tbody>`;
-            sortedMembers.forEach(res => {
-                body += `<tr><td>${res.user_name}</td><td>${res.user_document || "-"}</td><td>$${(res.pagado || 0).toLocaleString()}</td><td>${res.saldo > 0 ? `$${res.saldo.toLocaleString()}` : "Saldado"}</td></tr>`;
-            });
-            body += `</tbody></table>`;
-        });
-
-        body += `<div style="margin-top:24px;padding:16px 20px;background:#f8f9fa;border:1px solid #dee2e6;border-radius:8px;display:flex;gap:2rem;">
+            body += `<div style="margin-top:24px;padding:16px 20px;background:#f8f9fa;border:1px solid #dee2e6;border-radius:8px;display:flex;gap:2rem;">
             <div>
             <div><span style="font-size:12px;text-transform:uppercase;color:#888;letter-spacing:0.5px;">Registrados</span><br><strong style="font-size:18px;">${totalRegistrados}</strong></div>
             <div><span style="font-size:12px;text-transform:uppercase;color:#888;letter-spacing:0.5px;">Pagado</span><br><strong style="font-size:18px;">$${totalPagado.toLocaleString()}</strong></div>
@@ -445,8 +454,8 @@ export default function TripReservations() {
             </div>
         </div>`;
 
-        await openPrintWindow("Reporte de Viajes al Templo", "Rama Arroyo Seco", body, printWindow);
-      } catch { printWindow?.close(); setListError("No se pudo generar el reporte"); }
+            await openPrintWindow("Reporte de Viajes al Templo", "Rama Arroyo Seco", body, printWindow);
+        } catch { printWindow?.close(); setListError("No se pudo generar el reporte"); }
     }, [filterUserId, searchQuery]);
 
     if (loading || (!page.loaded && page.loading)) {
@@ -479,7 +488,7 @@ export default function TripReservations() {
 
     return (
         <div className="asistencia-page">
-      {page.loading && page.loaded && <p role="status">Actualizando resultados...</p>}
+            {page.loading && page.loaded && <p role="status">Actualizando resultados...</p>}
             <div className="asistencia-header">
                 <div className="asistencia-header-info">
                     <h1><span className="page-title-icon"><FiMapPin /></span> Reservar Viajes</h1>
@@ -487,7 +496,7 @@ export default function TripReservations() {
                 </div>
                 <div className="asistencia-header-actions reservation-header-actions">
                     {role === "admin" && <button type="button" className="btn secondary" onClick={openBatchPaymentModal}>Admin</button>}
-                    {canManageModule(readSessionUser(),"pagos-templos") && <button type="button" className="btn primary mobile-header-action mobile-pay" aria-label="Registrar pago" onClick={handleOpenPaymentModal}><FaPlus className="desktop-action-icon" aria-hidden="true" /><TbCoin className="mobile-only-action-icon" aria-hidden="true" /> <span>Pago</span></button>}
+                    {canManageModule(readSessionUser(), "pagos-templos") && <button type="button" className="btn primary mobile-header-action mobile-pay" aria-label="Registrar pago" onClick={handleOpenPaymentModal}><FaPlus className="desktop-action-icon" aria-hidden="true" /><TbCoin className="mobile-only-action-icon" aria-hidden="true" /> <span>Pago</span></button>}
                     {canManage && <button type="button" className="btn primary mobile-add" aria-label="Reservar viaje" onClick={() => setFormOpen(true)}>
                         <IoAddOutline className="mobile-only-action-icon" aria-hidden="true" /> <span>Reservar</span>
                     </button>}
@@ -496,65 +505,65 @@ export default function TripReservations() {
             </div>
 
             {(listError || options.error || page.error) && <p role="alert" style={{ color: "var(--danger)" }}>{listError || options.error || page.error}</p>}
-            <TripStatisticsScope trip={statistics.trip} error={statistics.error}/>
-      <div className="asistencia-stats-grid">
+            <TripStatisticsScope trip={statistics.trip} error={statistics.error} />
+            <div className="asistencia-stats-grid">
                 <div className="asistencia-stat-card">
                     <div className="asistencia-stat-icon blue"><FaCalendarCheck /></div>
                     <div className="asistencia-stat-content">
-                        <h3>{statistics.loading?"…":statistics.total}</h3>
+                        <h3>{statistics.loading ? "…" : statistics.total}</h3>
                         <p>Reservas</p>
                     </div>
                 </div>
                 <div className="asistencia-stat-card">
                     <div className="asistencia-stat-icon green"><FaMoneyBillWave /></div>
                     <div className="asistencia-stat-content">
-                        <h3>{statistics.loading?"…":`$${reservationTotals.totalPaid.toLocaleString()}`}</h3>
+                        <h3>{statistics.loading ? "…" : `$${reservationTotals.totalPaid.toLocaleString()}`}</h3>
                         <p>Pagado</p>
                     </div>
                 </div>
                 <div className="asistencia-stat-card">
                     <div className="asistencia-stat-icon orange"><TbAlertTriangle /></div>
                     <div className="asistencia-stat-content">
-                        <h3>{statistics.loading?"…":`$${reservationTotals.totalPending.toLocaleString()}`}</h3>
+                        <h3>{statistics.loading ? "…" : `$${reservationTotals.totalPending.toLocaleString()}`}</h3>
                         <p>Pendiente</p>
                     </div>
                 </div>
                 <div className="asistencia-stat-card">
                     <div className="asistencia-stat-icon purple"><IoCarOutline /></div>
                     <div className="asistencia-stat-content">
-                        <h3>{statistics.trip?formatDate(statistics.trip.date):"—"}</h3>
+                        <h3>{statistics.trip ? formatCalendarDate(statistics.trip.date) : "—"}</h3>
                         <p>Fecha del viaje</p>
                     </div>
                 </div>
             </div>
 
             <>
-              {formOpen && <FormModal title={editingId ? "Editar reserva" : "Agregar reserva"} onClose={() => { handleCancel(); setListError(""); setFormOpen(false); }}>
-                {listError && <p role="alert">{listError}</p>}
-                <form onSubmit={handleSubmit} className="asistencia-form-grid">
-                    <div className="form-group">
-                        <label>Viaje</label>
-                        <select name="trip_id" value={formData.trip_id} onChange={handleChange} required>
-                            <option value="">Elegir Viaje</option>
-                            {availableTripsForReservation.map(t => <option key={t.id} value={t.id}>{formatDate(t.date)}</option>)}
-                        </select>
-                    </div>
-                    <div className="form-group">
-                        <label>Miembro</label>
-                        <select name="user_id" value={formData.user_id} onChange={handleChange} required>
-                            <option value="">Elegir Miembro</option>
-                            {availableMembersForSelectedTrip.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
-                        </select>
-                    </div>
-                    <div className="form-group">
-                        <label>Adelanto</label>
-                        <input type="number" name="advance_payment" min="0" step="0.01" placeholder="Adelanto inicial" value={formData.advance_payment} onChange={handleChange} />
-                    </div>
-                    <div className="asistencia-form-actions">
-                        <button type="submit" className="btn primary">{editingId ? "Actualizar" : "Reservar"}</button>
-                    </div>
-                </form>
-              </FormModal>}
+                {formOpen && <FormModal title={editingId ? "Editar reserva" : "Agregar reserva"} onClose={() => { handleCancel(); setListError(""); setFormOpen(false); }}>
+                    {listError && <p role="alert">{listError}</p>}
+                    <form onSubmit={handleSubmit} className="asistencia-form-grid">
+                        <div className="form-group">
+                            <label>Viaje</label>
+                            <select name="trip_id" value={formData.trip_id} onChange={handleChange} required>
+                                <option value="">Elegir Viaje</option>
+                                {availableTripsForReservation.map(t => <option key={t.id} value={t.id}>{formatCalendarDate(t.date)}</option>)}
+                            </select>
+                        </div>
+                        <div className="form-group">
+                            <label>Miembro</label>
+                            <select name="user_id" value={formData.user_id} onChange={handleChange} required>
+                                <option value="">Elegir Miembro</option>
+                                {availableMembersForSelectedTrip.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
+                            </select>
+                        </div>
+                        <div className="form-group">
+                            <label>Adelanto</label>
+                            <input type="number" name="advance_payment" min="0" step="0.01" placeholder="Adelanto inicial" value={formData.advance_payment} onChange={handleChange} />
+                        </div>
+                        <div className="asistencia-form-actions">
+                            <button type="submit" className="btn primary">{editingId ? "Actualizar" : "Reservar"}</button>
+                        </div>
+                    </form>
+                </FormModal>}
             </>
 
             <div className="asistencia-toolbar">
@@ -572,15 +581,20 @@ export default function TripReservations() {
                 </div>
                 <div className="asistencia-filters">
                     <select value={filterTripId} onChange={e => { setFilterTripId(e.target.value); setCurrentPage(1); }}>
-                        <option value="">Todos los viajes</option>
+                        <option value="">Viajes</option>
                         {trips.map(t => (
                             <option key={t.id} value={t.id}>
-                                {formatDate(t.date)}
+                                {formatCalendarDate(t.date)}
                             </option>
                         ))}
                     </select>
+                    <select aria-label="Filtrar por estado de pago" value={paymentStatusFilter} onChange={e => { setPaymentStatusFilter(e.target.value as "" | "paid" | "balance"); setCurrentPage(1); }}>
+                        <option value="">Estados de Pago</option>
+                        <option value="paid">Pagado</option>
+                        <option value="balance">Con saldo</option>
+                    </select>
                     <select value={filterUserId} onChange={e => { setFilterUserId(e.target.value); setCurrentPage(1); }}>
-                        <option value="">Todos los miembros</option>
+                        <option value="">Miembros</option>
                         {membersWithReservations.map(u => (
                             <option key={u.id} value={u.id}>
                                 {u.name}
@@ -592,86 +606,86 @@ export default function TripReservations() {
 
             {showPaymentModal && (
                 <FormModal title="Agregar pago" onClose={handleClosePaymentModal} busy={isSubmittingPayment}>
-                  <form onSubmit={handlePaymentSubmit} style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-                      <div className="form-group">
-                          <label htmlFor="trip_id">Viaje</label>
-                          <select name="trip_id" id="trip_id" value={paymentForm.trip_id} onChange={handlePaymentChange} required>
-                              <option value="">Elegir viaje</option>
-                              {availableTripsForReservation.map(trip => (
-                                  <option key={trip.id} value={trip.id}>{formatDate(trip.date)}</option>
-                              ))}
-                          </select>
-                      </div>
+                    <form onSubmit={handlePaymentSubmit} style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                        <div className="form-group">
+                            <label htmlFor="trip_id">Viaje</label>
+                            <select name="trip_id" id="trip_id" value={paymentForm.trip_id} onChange={handlePaymentChange} required>
+                                <option value="">Elegir viaje</option>
+                                {availableTripsForReservation.map(trip => (
+                                    <option key={trip.id} value={trip.id}>{formatCalendarDate(trip.date)}</option>
+                                ))}
+                            </select>
+                        </div>
 
-                      {paymentForm.trip_id && (
-                          <div className="form-group">
-                              <label htmlFor="attendance_id">Miembro</label>
-                              <select name="attendance_id" id="attendance_id" value={paymentForm.attendance_id} onChange={handlePaymentChange} required>
-                                  <option value="">Elegir miembro</option>
-                                  {availableReservationsForSelectedTrip.map(res => (
-                                      <option key={res.id} value={res.id}>{res.user_name}</option>
-                                  ))}
-                              </select>
-                          </div>
-                      )}
+                        {paymentForm.trip_id && (
+                            <div className="form-group">
+                                <label htmlFor="attendance_id">Miembro</label>
+                                <select name="attendance_id" id="attendance_id" value={paymentForm.attendance_id} onChange={handlePaymentChange} required>
+                                    <option value="">Elegir miembro</option>
+                                    {availableReservationsForSelectedTrip.map(res => (
+                                        <option key={res.id} value={res.id}>{res.user_name}</option>
+                                    ))}
+                                </select>
+                            </div>
+                        )}
 
-                      {selectedReservationForPayment && (
-                          <div className="payment-info-card">
-                              <p><strong>{selectedReservationForPayment.user_name}</strong></p>
-                              <div className="payment-info-grid">
-                                  <span>Pagado: <strong>${Number(selectedReservationForPayment.advance_payment).toLocaleString()}</strong></span>
-                                  <span>Saldo: <strong>${Number(selectedReservationForPayment.pending_payment).toLocaleString()}</strong></span>
-                              </div>
-                          </div>
-                      )}
+                        {selectedReservationForPayment && (
+                            <div className="payment-info-card">
+                                <p><strong>{selectedReservationForPayment.user_name}</strong></p>
+                                <div className="payment-info-grid">
+                                    <span>Pagado: <strong>${Number(selectedReservationForPayment.advance_payment).toLocaleString()}</strong></span>
+                                    <span>Saldo: <strong>${Number(selectedReservationForPayment.pending_payment).toLocaleString()}</strong></span>
+                                </div>
+                            </div>
+                        )}
 
-                      <div className="form-group">
-                          <label htmlFor="payment_amount">Monto de Pago</label>
-                          <input
-                              id="payment_amount"
-                              name="payment_amount"
-                              type="number"
-                              min="0.01"
-                              step="0.01"
-                              value={paymentForm.payment_amount}
-                              onChange={handlePaymentChange}
-                              placeholder="Ingrese el monto a pagar"
-                              required
-                          />
-                      </div>
+                        <div className="form-group">
+                            <label htmlFor="payment_amount">Monto de Pago</label>
+                            <input
+                                id="payment_amount"
+                                name="payment_amount"
+                                type="number"
+                                min="0.01"
+                                step="0.01"
+                                value={paymentForm.payment_amount}
+                                onChange={handlePaymentChange}
+                                placeholder="Ingrese el monto a pagar"
+                                required
+                            />
+                        </div>
 
-                      <div className="form-group">
-                          <label htmlFor="payment_type">Medio de Pago</label>
-                          <select name="payment_type" id="payment_type" value={paymentForm.payment_type} onChange={handlePaymentChange}>
-                              <option value="efectivo">Efectivo</option>
-                              <option value="transferencia">Transferencia</option>
-                              <option value="donacion">Donación</option>
-                          </select>
-                      </div>
+                        <div className="form-group">
+                            <label htmlFor="payment_type">Medio de Pago</label>
+                            <select name="payment_type" id="payment_type" value={paymentForm.payment_type} onChange={handlePaymentChange}>
+                                <option value="efectivo">Efectivo</option>
+                                <option value="transferencia">Transferencia</option>
+                                <option value="donacion">Donación</option>
+                            </select>
+                        </div>
 
-                      <div className="form-group">
-                          <label htmlFor="payment_date">Fecha de Pago</label>
-                          <input
-                              id="payment_date"
-                              name="payment_date"
-                              type="date"
-                              value={paymentForm.payment_date}
-                              readOnly
-                              style={{ background: "var(--bg-body, #f5f5f5)", cursor: "not-allowed", opacity: 0.8 }}
-                          />
-                      </div>
+                        <div className="form-group">
+                            <label htmlFor="payment_date">Fecha de Pago</label>
+                            <input
+                                id="payment_date"
+                                name="payment_date"
+                                type="date"
+                                value={paymentForm.payment_date}
+                                readOnly
+                                style={{ background: "var(--bg-body, #f5f5f5)", cursor: "not-allowed", opacity: 0.8 }}
+                            />
+                        </div>
 
-                      {paymentError && (
-                          <p style={{ color: "var(--danger)", margin: 0 }}>{paymentError}</p>
-                      )}
+                        {paymentError && (
+                            <p style={{ color: "var(--danger)", margin: 0 }}>{paymentError}</p>
+                        )}
 
-                      <div className="form-group full-width" style={{ marginTop: "0.5rem" }}>
-                          <button type="submit" className="btn primary" disabled={isSubmittingPayment || !selectedReservationForPayment}>
-                              {isSubmittingPayment ? "Pagando..." : "Pagar"}
-                          </button>
-                          <button type="button" onClick={handleClosePaymentModal} className="btn cancel-btn">Cancelar</button>
-                      </div>
-                  </form>
+                        <div className="form-group full-width" style={{ marginTop: "0.5rem" }}>
+                            <button type="submit" className="btn primary" disabled={isSubmittingPayment || !selectedReservationForPayment}>
+                                {isSubmittingPayment ? "Pagando..." : "Pagar"}
+                            </button>
+                            <button type="button" onClick={handleClosePaymentModal} className="btn cancel-btn">Cancelar</button>
+                        </div>
+                    </form>
                 </FormModal>
             )}
 
@@ -718,7 +732,7 @@ export default function TripReservations() {
                                 <td>
                                     <span className="record-person-name">{res.user_name}</span>
                                 </td>
-                                <td>{(res.trips || []).map((trip: any) => <div key={trip.trip_id}>{formatDate(trip.trip_date)}</div>)}</td>
+                                <td>{(res.trips || []).map((trip: any) => <div key={trip.trip_id}>{formatCalendarDate(trip.trip_date)}</div>)}</td>
                                 <td>${Number(res.abonos).toLocaleString()}</td>
                                 <td>${Number(res.pagado).toLocaleString()}</td>
                                 <td>
@@ -739,13 +753,13 @@ export default function TripReservations() {
                                     )}
                                 </td>
                                 <td>
-                                  <RecordActions>
-                                    <ViewRecordButton label={`Ver pagos de ${res.user_name}`} onClick={() => openMemberReservations(res, "view")} />
-                                    {canManage && <>
-                                      <button className="btn secondary btn-icon" onClick={() => openMemberReservations(res, "edit")} aria-label="Editar"><IoCreateOutline /></button>
-                                      <button className="btn secondary btn-icon danger-outline" onClick={() => openMemberReservations(res, "delete")} aria-label="Cancelar reserva"><IoTrashOutline /></button>
-                                    </>}
-                                  </RecordActions>
+                                    <RecordActions>
+                                        <ViewRecordButton label={`Ver pagos de ${res.user_name}`} onClick={() => openMemberReservations(res, "view")} />
+                                        {canManage && <>
+                                            <button className="btn secondary btn-icon" onClick={() => openMemberReservations(res, "edit")} aria-label="Editar"><IoCreateOutline /></button>
+                                            <button className="btn secondary btn-icon danger-outline" onClick={() => openMemberReservations(res, "delete")} aria-label="Cancelar reserva"><IoTrashOutline /></button>
+                                        </>}
+                                    </RecordActions>
                                 </td>
                             </tr>
                         ))}
@@ -760,98 +774,98 @@ export default function TripReservations() {
                 label="Viaje"
                 allLabel="Todos los viajes"
                 initialValue={filterTripId}
-                options={trips.map(trip => ({ value: String(trip.id), label: `${formatDate(trip.date)}${trip.temple_name ? ` · ${trip.temple_name}` : ""}` }))}
+                options={trips.map(trip => ({ value: String(trip.id), label: `${formatCalendarDate(trip.date)}${trip.temple_name ? ` · ${trip.temple_name}` : ""}` }))}
                 onClose={() => setShowReportModal(false)}
                 onPrint={handlePrintReport}
             />}
-      {showBatchPaymentModal && role === "admin" && <FormModal title="Pago por lotes · Admin" className="batch-payment-modal" onClose={() => { if (!batchSubmitting) setShowBatchPaymentModal(false); }} busy={batchSubmitting}>
-        <form onSubmit={handleBatchPaymentSubmit} className="batch-payment-form">
-          <div className="form-group">
-            <label htmlFor="batch-payment-trip">Viaje del mes</label>
-            <select id="batch-payment-trip" value={batchTripId} onChange={event => setBatchTripId(event.target.value)} required>
-              <option value="">Elegir viaje</option>
-              {batchTrips.map((trip: any) => <option key={trip.id} value={trip.id}>{formatDate(trip.date)}{trip.temple_name ? ` · ${trip.temple_name}` : ""}{trip.status ? ` · ${trip.status}` : ""}</option>)}
-            </select>
-            <small>Se muestran los viajes de este mes, programados o ya realizados.</small>
-          </div>
-          {batchError && <p role="alert" className="reservation-cancellation-error">{batchError}</p>}
-          {batchLoading ? <p role="status">Cargando miembros con saldo pendiente…</p> : batchTripId && batchRows.length > 0 ? <div className="table-container batch-payment-table-wrap">
-            <table className="batch-payment-table">
-              <thead><tr><th>Elegir</th><th>Miembro</th><th>Saldo</th><th>Medio de pago</th><th>Monto</th></tr></thead>
-              <tbody>{batchRows.map(row => <tr key={row.id}>
-                <td><input type="checkbox" aria-label={`Seleccionar a ${row.user_name}`} checked={row.selected} onChange={event => updateBatchRow(Number(row.id), { selected: event.target.checked })} /></td>
-                <td>{row.user_name}</td>
-                <td>${Number(row.pending_payment).toLocaleString()}</td>
-                <td><select aria-label={`Medio de pago de ${row.user_name}`} value={row.payment_type} onChange={event => updateBatchRow(Number(row.id), { payment_type: event.target.value })}>
-                  <option value="efectivo">Efectivo</option><option value="transferencia">Transferencia</option><option value="donacion">Donación</option>
-                </select></td>
-                <td><input aria-label={`Monto para ${row.user_name}`} type="number" min="0.01" max={Number(row.pending_payment)} step="0.01" value={row.payment_amount} onChange={event => updateBatchRow(Number(row.id), { payment_amount: event.target.value })} placeholder="Monto" /></td>
-              </tr>)}</tbody>
-            </table>
-          </div> : batchTripId ? <p>No hay miembros con saldo pendiente para este viaje.</p> : <p>Este mes no hay viajes disponibles para registrar pagos.</p>}
-          <div className="reservation-cancellation-actions">
-            <button type="button" className="btn cancel-btn" disabled={batchSubmitting} onClick={() => setShowBatchPaymentModal(false)}>Cancelar</button>
-            <button type="submit" className="btn primary" disabled={batchSubmitting || batchLoading || !batchRows.some(row => row.selected)}>{batchSubmitting ? "Guardando…" : "Registrar pagos"}</button>
-          </div>
-        </form>
-      </FormModal>}
-      {reservationToCancel && <FormModal title="Cancelar reserva" className="reservation-cancellation-modal" onClose={() => { if (!isCancellingReservation) setReservationToCancel(null); }} busy={isCancellingReservation}>
-        <form onSubmit={handleCancelReservation} className="reservation-cancellation-form">
-          <div className="reservation-cancellation-warning" role="alert">
-            <TbAlertTriangle aria-hidden="true" />
-            <div><strong>Se eliminará esta reserva</strong><p>La reserva de {reservationToCancel.user_name} se quitará del viaje. Esta acción no se puede deshacer.</p></div>
-          </div>
-          <div className="reservation-refund-summary">
-            <span>Total pagado · monto a devolver</span>
-            <strong>${Math.max(Number(reservationToCancel.advance_payment ?? reservationToCancel.pagado ?? 0), Number(reservationToCancel.total_amortizado ?? 0)).toLocaleString()}</strong>
-          </div>
-          <div className="reservation-cancellation-reason">
-            <label htmlFor="reservation-cancellation-reason">Motivo de la cancelación</label>
-            <textarea id="reservation-cancellation-reason" value={cancellationReason} onChange={event => setCancellationReason(event.target.value)} minLength={5} maxLength={1000} rows={4} required placeholder="Explica por qué se cancela esta reserva" />
-            <small>Este motivo quedará registrado en Auditorías. {cancellationReason.length}/1000</small>
-          </div>
-          {listError && <p className="reservation-cancellation-error" role="alert">{listError}</p>}
-          <div className="reservation-cancellation-actions">
-            <button type="button" className="btn cancel-btn" onClick={() => setReservationToCancel(null)} disabled={isCancellingReservation}>Volver</button>
-            <button type="submit" className="btn danger" disabled={isCancellingReservation || cancellationReason.trim().length < 5}>{isCancellingReservation ? "Cancelando…" : "Eliminar reserva"}</button>
-          </div>
-        </form>
-      </FormModal>}
-      {selectedMember && <FormModal title={`${memberReservationsMode === "view" ? "Pagos y reservas de" : memberReservationsMode === "edit" ? "Editar reserva ·" : "Cancelar reserva ·"} ${selectedMember.user_name}`} onClose={closeMemberReservations}>
-        {memberReservationsLoading && <p role="status">Cargando viajes y pagos…</p>}
-        {memberReservationsError && <p role="alert">{memberReservationsError}</p>}
-        {!memberReservationsLoading && !memberReservationsError && memberReservations.length > 0 && <div className="reservation-member-details">
-          <p><strong>Documento:</strong> {selectedMember.user_document || "—"}</p>
-          {memberReservations.map((reservation) => {
-            const payments = Array.isArray(reservation.payments) ? reservation.payments : [];
-            const totalInstallments = Number(reservation.total_amortizado || 0);
-            const initialAdvance = Math.max(0, Number(reservation.advance_payment || 0) - totalInstallments);
-            return <section className="reservation-member-detail-trip" key={reservation.id}>
-              <h3>{reservation.temple_name || "Viaje al templo"} · {formatDate(reservation.trip_date)}</h3>
-              <div className="reservation-member-detail-summary">
-                <span>Adelanto inicial: <strong>${initialAdvance.toLocaleString()}</strong></span>
-                <span>Abonos: <strong>${totalInstallments.toLocaleString()}</strong></span>
-                <span>Pagado: <strong>${Number(reservation.advance_payment).toLocaleString()}</strong></span>
-                <span>Saldo: <strong>${Number(reservation.pending_payment).toLocaleString()}</strong></span>
-              </div>
-              {payments.length > 0 ? <div className="table-container reservation-member-payments">
-                <table aria-label={`Pagos del viaje ${formatDate(reservation.trip_date)}`}>
-                  <thead><tr><th>Fecha</th><th>Abono</th><th>Medio</th></tr></thead>
-                  <tbody>{payments.map((payment: any) => <tr key={payment.id}>
-                    <td>{formatDate(payment.payment_date)}</td><td>${Number(payment.payment_amount).toLocaleString()}</td><td>{payment.payment_type}</td>
-                  </tr>)}</tbody>
-                </table>
-              </div> : <p>Sin abonos registrados para este viaje.</p>}
-              {memberReservationsMode !== "view" && canManage && <div className="reservation-member-detail-actions"><RecordActions>
-                {memberReservationsMode === "edit"
-                  ? <button type="button" className="btn secondary btn-icon" aria-label="Editar esta reserva" onClick={() => { closeMemberReservations(); handleEdit(reservation); }}><IoCreateOutline aria-hidden="true" /></button>
-                  : <button type="button" className="btn secondary btn-icon danger-outline" aria-label="Cancelar esta reserva" onClick={() => handleDelete(reservation)}><IoTrashOutline aria-hidden="true" /></button>}
-              </RecordActions></div>}
-            </section>;
-          })}
-        </div>}
-        {!memberReservationsLoading && !memberReservationsError && !memberReservations.length && <p>Este miembro no tiene reservas registradas.</p>}
-      </FormModal>}
+            {showBatchPaymentModal && role === "admin" && <FormModal title="Pago por lotes · Admin" className="batch-payment-modal" onClose={() => { if (!batchSubmitting) setShowBatchPaymentModal(false); }} busy={batchSubmitting}>
+                <form onSubmit={handleBatchPaymentSubmit} className="batch-payment-form">
+                    <div className="form-group">
+                        <label htmlFor="batch-payment-trip">Viaje del mes</label>
+                        <select id="batch-payment-trip" value={batchTripId} onChange={event => setBatchTripId(event.target.value)} required>
+                            <option value="">Elegir viaje</option>
+                            {batchTrips.map((trip: any) => <option key={trip.id} value={trip.id}>{formatCalendarDate(trip.date)}{trip.temple_name ? ` · ${trip.temple_name}` : ""}{trip.status ? ` · ${trip.status}` : ""}</option>)}
+                        </select>
+                        <small>Se muestran los viajes de este mes, programados o ya realizados.</small>
+                    </div>
+                    {batchError && <p role="alert" className="reservation-cancellation-error">{batchError}</p>}
+                    {batchLoading ? <p role="status">Cargando miembros con saldo pendiente…</p> : batchTripId && batchRows.length > 0 ? <div className="table-container batch-payment-table-wrap">
+                        <table className="batch-payment-table">
+                            <thead><tr><th>Elegir</th><th>Miembro</th><th>Saldo</th><th>Medio de pago</th><th>Monto</th></tr></thead>
+                            <tbody>{batchRows.map(row => <tr key={row.id}>
+                                <td><input type="checkbox" aria-label={`Seleccionar a ${row.user_name}`} checked={row.selected} onChange={event => updateBatchRow(Number(row.id), { selected: event.target.checked })} /></td>
+                                <td>{row.user_name}</td>
+                                <td>${Number(row.pending_payment).toLocaleString()}</td>
+                                <td><select aria-label={`Medio de pago de ${row.user_name}`} value={row.payment_type} onChange={event => updateBatchRow(Number(row.id), { payment_type: event.target.value })}>
+                                    <option value="efectivo">Efectivo</option><option value="transferencia">Transferencia</option><option value="donacion">Donación</option>
+                                </select></td>
+                                <td><input aria-label={`Monto para ${row.user_name}`} type="number" min="0.01" max={Number(row.pending_payment)} step="0.01" value={row.payment_amount} onChange={event => updateBatchRow(Number(row.id), { payment_amount: event.target.value })} placeholder="Monto" /></td>
+                            </tr>)}</tbody>
+                        </table>
+                    </div> : batchTripId ? <p>No hay miembros con saldo pendiente para este viaje.</p> : <p>Este mes no hay viajes disponibles para registrar pagos.</p>}
+                    <div className="reservation-cancellation-actions">
+                        <button type="button" className="btn cancel-btn" disabled={batchSubmitting} onClick={() => setShowBatchPaymentModal(false)}>Cancelar</button>
+                        <button type="submit" className="btn primary" disabled={batchSubmitting || batchLoading || !batchRows.some(row => row.selected)}>{batchSubmitting ? "Guardando…" : "Registrar pagos"}</button>
+                    </div>
+                </form>
+            </FormModal>}
+            {reservationToCancel && <FormModal title="Cancelar reserva" className="reservation-cancellation-modal" onClose={() => { if (!isCancellingReservation) setReservationToCancel(null); }} busy={isCancellingReservation}>
+                <form onSubmit={handleCancelReservation} className="reservation-cancellation-form">
+                    <div className="reservation-cancellation-warning" role="alert">
+                        <TbAlertTriangle aria-hidden="true" />
+                        <div><strong>Se eliminará esta reserva</strong><p>La reserva de {reservationToCancel.user_name} se quitará del viaje. Esta acción no se puede deshacer.</p></div>
+                    </div>
+                    <div className="reservation-refund-summary">
+                        <span>Total pagado · monto a devolver</span>
+                        <strong>${Math.max(Number(reservationToCancel.advance_payment ?? reservationToCancel.pagado ?? 0), Number(reservationToCancel.total_amortizado ?? 0)).toLocaleString()}</strong>
+                    </div>
+                    <div className="reservation-cancellation-reason">
+                        <label htmlFor="reservation-cancellation-reason">Motivo de la cancelación</label>
+                        <textarea id="reservation-cancellation-reason" value={cancellationReason} onChange={event => setCancellationReason(event.target.value)} minLength={5} maxLength={1000} rows={4} required placeholder="Explica por qué se cancela esta reserva" />
+                        <small>Este motivo quedará registrado en Auditorías. {cancellationReason.length}/1000</small>
+                    </div>
+                    {listError && <p className="reservation-cancellation-error" role="alert">{listError}</p>}
+                    <div className="reservation-cancellation-actions">
+                        <button type="button" className="btn cancel-btn" onClick={() => setReservationToCancel(null)} disabled={isCancellingReservation}>Volver</button>
+                        <button type="submit" className="btn danger" disabled={isCancellingReservation || cancellationReason.trim().length < 5}>{isCancellingReservation ? "Cancelando…" : "Eliminar reserva"}</button>
+                    </div>
+                </form>
+            </FormModal>}
+            {selectedMember && <FormModal title={`${memberReservationsMode === "view" ? "Pagos y reservas de" : memberReservationsMode === "edit" ? "Editar reserva ·" : "Cancelar reserva ·"} ${selectedMember.user_name}`} onClose={closeMemberReservations}>
+                {memberReservationsLoading && <p role="status">Cargando viajes y pagos…</p>}
+                {memberReservationsError && <p role="alert">{memberReservationsError}</p>}
+                {!memberReservationsLoading && !memberReservationsError && memberReservations.length > 0 && <div className="reservation-member-details">
+                    <p><strong>Documento:</strong> {selectedMember.user_document || "—"}</p>
+                    {memberReservations.map((reservation) => {
+                        const payments = Array.isArray(reservation.payments) ? reservation.payments : [];
+                        const totalInstallments = Number(reservation.total_amortizado || 0);
+                        const initialAdvance = Math.max(0, Number(reservation.advance_payment || 0) - totalInstallments);
+                        return <section className="reservation-member-detail-trip" key={reservation.id}>
+                            <h3>{reservation.temple_name || "Viaje al templo"} · {formatCalendarDate(reservation.trip_date)}</h3>
+                            <div className="reservation-member-detail-summary">
+                                <span>Adelanto inicial: <strong>${initialAdvance.toLocaleString()}</strong></span>
+                                <span>Abonos: <strong>${totalInstallments.toLocaleString()}</strong></span>
+                                <span>Pagado: <strong>${Number(reservation.advance_payment).toLocaleString()}</strong></span>
+                                <span>Saldo: <strong>${Number(reservation.pending_payment).toLocaleString()}</strong></span>
+                            </div>
+                            {payments.length > 0 ? <div className="table-container reservation-member-payments">
+                                <table aria-label={`Pagos del viaje ${formatCalendarDate(reservation.trip_date)}`}>
+                                    <thead><tr><th>Fecha</th><th>Abono</th><th>Medio</th></tr></thead>
+                                    <tbody>{payments.map((payment: any) => <tr key={payment.id}>
+                                        <td>{formatCalendarDate(payment.payment_date)}</td><td>${Number(payment.payment_amount).toLocaleString()}</td><td>{payment.payment_type}</td>
+                                    </tr>)}</tbody>
+                                </table>
+                            </div> : <p>Sin abonos registrados para este viaje.</p>}
+                            {memberReservationsMode !== "view" && canManage && <div className="reservation-member-detail-actions"><RecordActions>
+                                {memberReservationsMode === "edit"
+                                    ? <button type="button" className="btn secondary btn-icon" aria-label="Editar esta reserva" onClick={() => { closeMemberReservations(); handleEdit(reservation); }}><IoCreateOutline aria-hidden="true" /></button>
+                                    : <button type="button" className="btn secondary btn-icon danger-outline" aria-label="Cancelar esta reserva" onClick={() => handleDelete(reservation)}><IoTrashOutline aria-hidden="true" /></button>}
+                            </RecordActions></div>}
+                        </section>;
+                    })}
+                </div>}
+                {!memberReservationsLoading && !memberReservationsError && !memberReservations.length && <p>Este miembro no tiene reservas registradas.</p>}
+            </FormModal>}
         </div>
     );
 }

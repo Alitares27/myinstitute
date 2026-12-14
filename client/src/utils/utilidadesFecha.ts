@@ -71,6 +71,10 @@ export const formatDate = (dateString?: string | null, options?: Intl.DateTimeFo
   return d.toLocaleDateString("es-AR", options || { day: "2-digit", month: "2-digit", year: "numeric" });
 };
 
+/** Formats a calendar date without interpreting it as a UTC instant. */
+export const formatCalendarDate = (dateString?: string | null, options?: Intl.DateTimeFormatOptions): string =>
+  formatDate(dateString ? dateString.slice(0, 10) : dateString, options);
+
 export const toYMD = (dateString?: string | null): string => {
   const d = parseLocalDate(dateString);
   if (!d || isNaN(d.getTime())) return "";

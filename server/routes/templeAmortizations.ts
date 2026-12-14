@@ -25,20 +25,20 @@ function paymentQuery(req: AuthRequest) {
 
 function paymentRowsSelect(where: string) {
   const and = where ? " AND " : " WHERE ";
-  return `SELECT tam.id,tam.attendance_id,ta.user_id,ta.trip_id,to_char(tt.trip_date,'YYYY-MM-DD') AS trip_date,
-      t.name AS temple_name,u.name AS miembro_nombre,tam.payment_amount,
-      to_char(tam.payment_date,'YYYY-MM-DD') AS payment_date,tam.payment_type,
+  return `SELECT tam.id::bigint AS id,tam.attendance_id::bigint AS attendance_id,ta.user_id::bigint AS user_id,ta.trip_id::bigint AS trip_id,to_char(tt.trip_date,'YYYY-MM-DD')::text AS trip_date,
+      t.name::text AS temple_name,u.name::text AS miembro_nombre,tam.payment_amount::numeric AS payment_amount,
+      to_char(tam.payment_date,'YYYY-MM-DD')::text AS payment_date,tam.payment_type::text AS payment_type,
       ta.advance_payment AS monto_pagado_actual,ta.pending_payment AS monto_adeudado,FALSE AS is_advance
     FROM temple_amortizations tam
     JOIN temple_attendance ta ON ta.id=tam.attendance_id
     JOIN users u ON u.id=ta.user_id
     JOIN temple_trips tt ON tt.id=ta.trip_id
-    JOIN temples t ON t.id=tt.temple_id${where}
+    JOIN temples t ON t.id=tt.temple_id ${where}
     UNION ALL
-    SELECT -ta.id AS id,ta.id AS attendance_id,ta.user_id,ta.trip_id,to_char(tt.trip_date,'YYYY-MM-DD') AS trip_date,
-      t.name AS temple_name,u.name AS miembro_nombre,
+    SELECT -ta.id::bigint AS id,ta.id::bigint AS attendance_id,ta.user_id::bigint AS user_id,ta.trip_id::bigint AS trip_id,to_char(tt.trip_date,'YYYY-MM-DD')::text AS trip_date,
+      t.name::text AS temple_name,u.name::text AS miembro_nombre,
       GREATEST(COALESCE(ta.advance_payment,0)-COALESCE(installments.total,0),0)::numeric AS payment_amount,
-      to_char(ta.register_date,'YYYY-MM-DD') AS payment_date,'adelanto'::text AS payment_type,
+      to_char(ta.register_date,'YYYY-MM-DD')::text AS payment_date,'adelanto'::text AS payment_type,
       ta.advance_payment AS monto_pagado_actual,ta.pending_payment AS monto_adeudado,TRUE AS is_advance
     FROM temple_attendance ta
     JOIN users u ON u.id=ta.user_id

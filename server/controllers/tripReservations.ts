@@ -49,6 +49,13 @@ export async function getReservationsGrouped(req: Request, res: Response) {
   const where = filters.length ? ` WHERE ${filters.join(" AND ")}` : "";
   params.push(businessDate());
   const todayParam = `$${params.length}`;
+  const paymentStatus = String(req.query.payment_status || "");
+  if (paymentStatus && !["paid", "balance"].includes(paymentStatus)) throw new InputError("Estado de pago inválido");
+  const paymentHaving = paymentStatus === "paid"
+    ? " HAVING COALESCE(SUM(pending_payment),0)=0"
+    : paymentStatus === "balance"
+      ? " HAVING COALESCE(SUM(pending_payment),0)>0"
+      : "";
   const sorts: Record<string, string> = { user_name: "user_name", trip_date: "trip_date", adelanto: "adelanto", abonos: "abonos", pagado: "pagado", saldo: "saldo" };
   const { page, limit, order, direction } = pageOptions(req, sorts, "user_name");
   const query = `WITH filtered AS NOT MATERIALIZED (${reservationSelect}${where}),
@@ -76,7 +83,7 @@ export async function getReservationsGrouped(req: Request, res: Response) {
           MAX(trip_date) AS trip_date,
           json_agg(json_build_object('trip_id',trip_id,'trip_date',trip_date,'temple_name',temple_name) ORDER BY trip_date) AS trips,
           MAX(id)::int AS id
-        FROM selected GROUP BY user_id
+        FROM selected GROUP BY user_id${paymentHaving}
       ), page_rows AS (
         SELECT * FROM grouped ORDER BY ${order} ${direction},user_id DESC
         LIMIT $${params.length+1} OFFSET $${params.length+2}

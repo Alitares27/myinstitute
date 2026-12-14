@@ -7,7 +7,7 @@ import { TbCoin } from "react-icons/tb";
 import { isAndroidApp } from "../utils/androidReports";
 import FormModal from "../components/FormModal";
 import { confirmAppAction } from "../components/AppDialogHost";
-import {useTripStatistics} from "../hooks/useTripStatistics";
+import { useTripStatistics } from "../hooks/useTripStatistics";
 import TripStatisticsScope from "../components/TripStatisticsScope";
 import { usePagedList } from "../hooks/usePagedList";
 import { useReservationOptions } from "../hooks/useReservationOptions";
@@ -18,7 +18,7 @@ import { IoCreateOutline, IoTrashOutline, IoPrintOutline, IoCashOutline } from "
 import { FiMapPin, FiSearch } from "react-icons/fi";
 import { FaMoneyBillWave, FaCheckCircle, FaPlus } from "react-icons/fa";
 import { TbAlertTriangle } from "react-icons/tb";
-import { formatDate } from "../utils/utilidadesFecha";
+import { formatCalendarDate } from "../utils/utilidadesFecha";
 import { Skeleton } from "../components/Esqueleto";
 import { openPrintWindow } from "../utils/utilidadesReportes";
 import ReportFilterModal from "../components/ReportFilterModal";
@@ -32,7 +32,7 @@ const capitalizarMedio = (value: string = "efectivo") => {
 };
 
 export default function PagosTemplos() {
-  const canManage = canManageModule(readSessionUser(),"pagos-templos");
+  const canManage = canManageModule(readSessionUser(), "pagos-templos");
   const navigate = useNavigate();
 
   const [selectedPaymentGroup, setSelectedPaymentGroup] = useState<any | null>(null);
@@ -44,9 +44,9 @@ export default function PagosTemplos() {
   const [role, setRole] = useState<string>("");
   const [trips, setTrips] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
-  const [optionsRevision,setOptionsRevision]=useState(0);
-  const [statisticsRevision,setStatisticsRevision]=useState(0);
-  const statistics=useTripStatistics(trips,"/temple-amortizations",statisticsRevision);
+  const [optionsRevision, setOptionsRevision] = useState(0);
+  const [statisticsRevision, setStatisticsRevision] = useState(0);
+  const statistics = useTripStatistics(trips, "/temple-amortizations", statisticsRevision);
   const [loading, setLoading] = useState(true);
 
   const [filterTripId, setFilterTripId] = useState("");
@@ -73,11 +73,11 @@ export default function PagosTemplos() {
     payment_type: "efectivo",
   });
 
-  const listParams={page:currentPage,limit:recordsPerPage,trip_id:filterTripId||undefined,member_id:filterUserId||undefined,payment_type:filterPaymentType||undefined,search:searchQuery||undefined,sort:sortConfig?.key,direction:sortConfig?.direction};
-  const page=usePagedList<any>("/temple-amortizations/grouped",listParams,canAccessModule(readSessionUser(), "pagos-templos", false));
-  const pagos=page.items;
-  const options=useReservationOptions([paymentForm.trip_id],optionsRevision);
-  const reservations=options.items;
+  const listParams = { page: currentPage, limit: recordsPerPage, trip_id: filterTripId || undefined, member_id: filterUserId || undefined, payment_type: filterPaymentType || undefined, search: searchQuery || undefined, sort: sortConfig?.key, direction: sortConfig?.direction };
+  const page = usePagedList<any>("/temple-amortizations/grouped", listParams, canAccessModule(readSessionUser(), "pagos-templos", false));
+  const pagos = page.items;
+  const options = useReservationOptions([paymentForm.trip_id], optionsRevision);
+  const reservations = options.items;
 
   useEffect(() => {
     const user = JSON.parse(localStorage.getItem("user") || "{}");
@@ -98,13 +98,13 @@ export default function PagosTemplos() {
     setUsers(data);
   };
 
-  const fetchReservations=()=>setOptionsRevision(value=>value+1);
-  const fetchPagos=()=>{page.refresh();setStatisticsRevision(value=>value+1);};
-  useEffect(()=>{
-    if(!canAccessModule(readSessionUser(), "pagos-templos", false))return;
-    Promise.all([fetchTrips(),fetchUsers()]).catch(()=>setPaymentError("Error al cargar los catálogos"))
-      .finally(()=>setLoading(false));
-  },[]);
+  const fetchReservations = () => setOptionsRevision(value => value + 1);
+  const fetchPagos = () => { page.refresh(); setStatisticsRevision(value => value + 1); };
+  useEffect(() => {
+    if (!canAccessModule(readSessionUser(), "pagos-templos", false)) return;
+    Promise.all([fetchTrips(), fetchUsers()]).catch(() => setPaymentError("Error al cargar los catálogos"))
+      .finally(() => setLoading(false));
+  }, []);
 
   useEffect(() => {
     if (!selectedPaymentGroup?.user_id || !selectedPaymentGroup?.trip_id) return;
@@ -232,31 +232,33 @@ export default function PagosTemplos() {
     );
   };
 
-  const filteredTotals={totalPagado:Number(statistics.summary.totalPagado||0),totalAdeudado:Number(statistics.summary.totalAdeudado||0)};
-  const totalSaldados=Number(statistics.summary.totalSaldados||0);
+  const filteredTotals = { totalPagado: Number(statistics.summary.totalPagado || 0), totalAdeudado: Number(statistics.summary.totalAdeudado || 0) };
+  const totalSaldados = Number(statistics.summary.totalSaldados || 0);
 
   const handlePrintReport = async (selectedTripId: string) => {
-    const printWindow=isAndroidApp() ? null : window.open("","_blank");if (!printWindow && !isAndroidApp()) return;
+    const printWindow = isAndroidApp() ? null : window.open("", "_blank"); if (!printWindow && !isAndroidApp()) return;
     try {
-    const {data:report}=await api.get("/temple-amortizations/report",{params:{
-      trip_id: selectedTripId || undefined,
-      member_id: filterUserId || undefined,
-      payment_type: filterPaymentType || undefined,
-      search: searchQuery || undefined,
-    }});
-    const filteredPagos:any[]=report.items;
-    const filteredTotals={totalPagado:Number(report.summary.totalPagado||0),totalAdeudado:Number(report.summary.totalAdeudado||0)};
-    const totalPagadoEfectivo = filteredPagos.reduce((acc, p) => acc + (p.payment_type === "efectivo" ? Number(p.payment_amount) : 0), 0);
-    const totalPagadoTransferencia = filteredPagos.reduce((acc, p) => acc + (p.payment_type === "transferencia" ? Number(p.payment_amount) : 0), 0);
-    const totalPagadoDonacion = filteredPagos.reduce((acc, p) => acc + (p.payment_type === "donacion" ? Number(p.payment_amount) : 0), 0);
+      const { data: report } = await api.get("/temple-amortizations/report", {
+        params: {
+          trip_id: selectedTripId || undefined,
+          member_id: filterUserId || undefined,
+          payment_type: filterPaymentType || undefined,
+          search: searchQuery || undefined,
+        }
+      });
+      const filteredPagos: any[] = report.items;
+      const filteredTotals = { totalPagado: Number(report.summary.totalPagado || 0), totalAdeudado: Number(report.summary.totalAdeudado || 0) };
+      const totalPagadoEfectivo = filteredPagos.reduce((acc, p) => acc + (p.payment_type === "efectivo" ? Number(p.payment_amount) : 0), 0);
+      const totalPagadoTransferencia = filteredPagos.reduce((acc, p) => acc + (p.payment_type === "transferencia" ? Number(p.payment_amount) : 0), 0);
+      const totalPagadoDonacion = filteredPagos.reduce((acc, p) => acc + (p.payment_type === "donacion" ? Number(p.payment_amount) : 0), 0);
 
-    let body = `<table><thead><tr><th>Miembro</th><th>Pagado</th><th>Pendiente</th><th>Fecha Pago</th><th>Medio Pago</th></tr></thead><tbody>`;
-    filteredPagos.forEach(p => {
-      body += `<tr><td>${p.miembro_nombre}</td><td>$${Number(p.payment_amount).toLocaleString()}</td><td>$${Number(p.monto_adeudado).toLocaleString()}</td><td>${formatDate(p.payment_date)}</td><td>${capitalizarMedio(p.payment_type)}</td></tr>`;
-    });
-    body += `</tbody></table>`;
+      let body = `<table><thead><tr><th>Miembro</th><th>Pagado</th><th>Pendiente</th><th>Fecha Pago</th><th>Medio Pago</th></tr></thead><tbody>`;
+      filteredPagos.forEach(p => {
+        body += `<tr><td>${p.miembro_nombre}</td><td>$${Number(p.payment_amount).toLocaleString()}</td><td>$${Number(p.monto_adeudado).toLocaleString()}</td><td>${formatCalendarDate(p.payment_date)}</td><td>${capitalizarMedio(p.payment_type)}</td></tr>`;
+      });
+      body += `</tbody></table>`;
 
-    body += `<div style="margin-top:24px;padding:16px 20px;background:#f8f9fa;border:1px solid #dee2e6;border-radius:8px;display:flex;gap:2rem;">
+      body += `<div style="margin-top:24px;padding:16px 20px;background:#f8f9fa;border:1px solid #dee2e6;border-radius:8px;display:flex;gap:2rem;">
         <div><span style="font-size:12px;text-transform:uppercase;color:#888;letter-spacing:0.5px;">Total Pagado</span><br><strong style="font-size:18px;">$${filteredTotals.totalPagado.toLocaleString()}</strong></div>
         <div><span style="font-size:12px;text-transform:uppercase;color:#888;letter-spacing:0.5px;">Total Adeudado</span><br><strong style="font-size:18px;">$${filteredTotals.totalAdeudado.toLocaleString()}</strong></div>
         <div><span style="font-size:12px;text-transform:uppercase;color:#888;letter-spacing:0.5px;">Efectivo</span><br><strong style="font-size:18px;">$${totalPagadoEfectivo.toLocaleString()}</strong></div>
@@ -264,15 +266,15 @@ export default function PagosTemplos() {
         <div><span style="font-size:12px;text-transform:uppercase;color:#888;letter-spacing:0.5px;">Donación</span><br><strong style="font-size:18px;">$${totalPagadoDonacion.toLocaleString()}</strong></div>
     </div>`;
 
-    const selectedTrip = trips.find(trip => String(trip.id) === selectedTripId);
-    const subtitle = selectedTrip ? `Viaje: ${formatDate(selectedTrip.date)}${selectedTrip.temple_name ? ` · ${selectedTrip.temple_name}` : ""}` : "Todos los viajes";
-    await openPrintWindow("Reporte de Pagos al Templo", subtitle, body,printWindow);
-    }catch{printWindow?.close();setPaymentError("No se pudo generar el reporte");}
+      const selectedTrip = trips.find(trip => String(trip.id) === selectedTripId);
+      const subtitle = selectedTrip ? `Viaje: ${formatCalendarDate(selectedTrip.date)}${selectedTrip.temple_name ? ` · ${selectedTrip.temple_name}` : ""}` : "Todos los viajes";
+      await openPrintWindow("Reporte de Pagos al Templo", subtitle, body, printWindow);
+    } catch { printWindow?.close(); setPaymentError("No se pudo generar el reporte"); }
   };
 
-  const totalPages=Math.max(1,Math.ceil(page.total/recordsPerPage));
-  const currentRecords=page.items;
-  useEffect(()=>{if(currentPage>totalPages)setCurrentPage(totalPages);},[totalPages,currentPage]);
+  const totalPages = Math.max(1, Math.ceil(page.total / recordsPerPage));
+  const currentRecords = page.items;
+  useEffect(() => { if (currentPage > totalPages) setCurrentPage(totalPages); }, [totalPages, currentPage]);
 
   if (loading || (!page.loaded && page.loading)) {
     return (
@@ -316,33 +318,33 @@ export default function PagosTemplos() {
         </div>
       </div>
 
-      <TripStatisticsScope trip={statistics.trip} error={statistics.error} className="desktop-statistics"/>
+      <TripStatisticsScope trip={statistics.trip} error={statistics.error} className="desktop-statistics" />
       <div className="asistencia-stats-grid desktop-statistics">
         <div className="asistencia-stat-card">
           <div className="asistencia-stat-icon blue"><IoCashOutline /></div>
           <div className="asistencia-stat-content">
-            <h3>{statistics.loading?"…":statistics.total}</h3>
+            <h3>{statistics.loading ? "…" : statistics.total}</h3>
             <p>Nº Pagos</p>
           </div>
         </div>
         <div className="asistencia-stat-card">
           <div className="asistencia-stat-icon green"><FaMoneyBillWave /></div>
           <div className="asistencia-stat-content">
-            <h3>{statistics.loading?"…":`$${filteredTotals.totalPagado.toLocaleString()}`}</h3>
+            <h3>{statistics.loading ? "…" : `$${filteredTotals.totalPagado.toLocaleString()}`}</h3>
             <p>Total Pagado</p>
           </div>
         </div>
         <div className="asistencia-stat-card">
           <div className="asistencia-stat-icon orange"><TbAlertTriangle /></div>
           <div className="asistencia-stat-content">
-            <h3>{statistics.loading?"…":`$${filteredTotals.totalAdeudado.toLocaleString()}`}</h3>
+            <h3>{statistics.loading ? "…" : `$${filteredTotals.totalAdeudado.toLocaleString()}`}</h3>
             <p>Deuda de reservas</p>
           </div>
         </div>
         <div className="asistencia-stat-card">
           <div className="asistencia-stat-icon purple"><FaCheckCircle /></div>
           <div className="asistencia-stat-content">
-            <h3>{statistics.loading?"…":totalSaldados}</h3>
+            <h3>{statistics.loading ? "…" : totalSaldados}</h3>
             <p>Reservas saldadas</p>
           </div>
         </div>
@@ -366,10 +368,10 @@ export default function PagosTemplos() {
             value={filterTripId}
             onChange={e => { setFilterTripId(e.target.value); setCurrentPage(1); }}
           >
-            <option value="">Todos los viajes</option>
+            <option value="">Viajes</option>
             {trips.map(t => (
               <option key={t.id} value={t.id}>
-                {formatDate(t.date)}
+                {formatCalendarDate(t.date)}
               </option>
             ))}
           </select>
@@ -378,7 +380,7 @@ export default function PagosTemplos() {
             value={filterUserId}
             onChange={e => { setFilterUserId(e.target.value); setCurrentPage(1); }}
           >
-            <option value="">Todos los miembros</option>
+            <option value="">Miembros</option>
             {users.map(u => (
               <option key={u.id} value={u.id}>{u.name}</option>
             ))}
@@ -414,7 +416,7 @@ export default function PagosTemplos() {
                   >
                     <option value="">Elegir viaje</option>
                     {availableTrips.map(t => (
-                      <option key={t.id} value={t.id}>{formatDate(t.date)}</option>
+                      <option key={t.id} value={t.id}>{formatCalendarDate(t.date)}</option>
                     ))}
                   </select>
                 </div>
@@ -522,58 +524,58 @@ export default function PagosTemplos() {
           </p>
         ) : (
           <div className="table-container" tabIndex={0} role="region" aria-label="Tabla de pagos de viajes al templo">
-          <table aria-label="Pagos de viajes al templo">
-            <thead>
-              <tr>
-                <th scope="col" onClick={() => handleSort("miembro_nombre")} className="sortable-header" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); handleSort("miembro_nombre"); } }} aria-sort={sortConfig?.key === "miembro_nombre" ? (sortConfig.direction === "asc" ? "ascending" : "descending") : "none"}>
-                  Miembro
-                  <span className="sort-icon">
-                    {sortConfig?.key === "miembro_nombre" ? (sortConfig.direction === "asc" ? "▲" : "▼") : "↕"}
-                  </span>
-                </th>
-                <th scope="col" onClick={() => handleSort("payment_amount")} className="sortable-header" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); handleSort("payment_amount"); } }} aria-sort={sortConfig?.key === "payment_amount" ? (sortConfig.direction === "asc" ? "ascending" : "descending") : "none"}>
-                  Monto Pagado
-                  <span className="sort-icon">
-                    {sortConfig?.key === "payment_amount" ? (sortConfig.direction === "asc" ? "▲" : "▼") : "↕"}
-                  </span>
-                </th>
-                <th scope="col" style={{ width: "96px", textAlign: "center" }}>Acciones</th>
-              </tr>
-            </thead>
-            <tbody>
-              {currentRecords.map((group: any) => (
-                <tr key={`${group.user_id}-${group.trip_id}`}>
-                  <td>
-                    <div className="record-person-name">{group.miembro_nombre}</div>
-                    <small className="payment-group-trip">{group.temple_name || "Viaje al templo"} · {formatDate(group.trip_date)}</small>
-                  </td>
-                  <td>${Number(group.payment_amount).toLocaleString()}</td>
-                  <td>
-                    <RecordActions>
-                      <ViewRecordButton label={`Ver pagos de ${group.miembro_nombre}`} onClick={() => openGroupPayments(group, "view")} />
-                      {canManage && <>
-                        <button
-                          className="btn secondary btn-icon"
-                          onClick={() => openGroupPayments(group, "edit")}
-                          aria-label="Editar"
-                          >
-                          <IoCreateOutline />
-                        </button>
-                        <button
-                          className="btn secondary btn-icon danger-outline"
-                          onClick={() => openGroupPayments(group, "delete")}
-                          disabled={isDeletingId != null}
-                          aria-label="Eliminar"
-                          >
-                          <IoTrashOutline />
-                        </button>
-                      </>}
-                    </RecordActions>
-                  </td>
+            <table aria-label="Pagos de viajes al templo">
+              <thead>
+                <tr>
+                  <th scope="col" onClick={() => handleSort("miembro_nombre")} className="sortable-header" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); handleSort("miembro_nombre"); } }} aria-sort={sortConfig?.key === "miembro_nombre" ? (sortConfig.direction === "asc" ? "ascending" : "descending") : "none"}>
+                    Miembro
+                    <span className="sort-icon">
+                      {sortConfig?.key === "miembro_nombre" ? (sortConfig.direction === "asc" ? "▲" : "▼") : "↕"}
+                    </span>
+                  </th>
+                  <th scope="col" onClick={() => handleSort("payment_amount")} className="sortable-header" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); handleSort("payment_amount"); } }} aria-sort={sortConfig?.key === "payment_amount" ? (sortConfig.direction === "asc" ? "ascending" : "descending") : "none"}>
+                    Monto Pagado
+                    <span className="sort-icon">
+                      {sortConfig?.key === "payment_amount" ? (sortConfig.direction === "asc" ? "▲" : "▼") : "↕"}
+                    </span>
+                  </th>
+                  <th scope="col" style={{ width: "96px", textAlign: "center" }}>Acciones</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {currentRecords.map((group: any) => (
+                  <tr key={`${group.user_id}-${group.trip_id}`}>
+                    <td>
+                      <div className="record-person-name">{group.miembro_nombre}</div>
+                      <small className="payment-group-trip">{group.temple_name || "Viaje al templo"} · {formatCalendarDate(group.trip_date)}</small>
+                    </td>
+                    <td>${Number(group.payment_amount).toLocaleString()}</td>
+                    <td>
+                      <RecordActions>
+                        <ViewRecordButton label={`Ver pagos de ${group.miembro_nombre}`} onClick={() => openGroupPayments(group, "view")} />
+                        {canManage && <>
+                          <button
+                            className="btn secondary btn-icon"
+                            onClick={() => openGroupPayments(group, "edit")}
+                            aria-label="Editar"
+                          >
+                            <IoCreateOutline />
+                          </button>
+                          <button
+                            className="btn secondary btn-icon danger-outline"
+                            onClick={() => openGroupPayments(group, "delete")}
+                            disabled={isDeletingId != null}
+                            aria-label="Eliminar"
+                          >
+                            <IoTrashOutline />
+                          </button>
+                        </>}
+                      </RecordActions>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </div>
@@ -585,13 +587,13 @@ export default function PagosTemplos() {
         label="Viaje"
         allLabel="Todos los viajes"
         initialValue={filterTripId}
-        options={trips.map(trip => ({ value: String(trip.id), label: `${formatDate(trip.date)}${trip.temple_name ? ` · ${trip.temple_name}` : ""}` }))}
+        options={trips.map(trip => ({ value: String(trip.id), label: `${formatCalendarDate(trip.date)}${trip.temple_name ? ` · ${trip.temple_name}` : ""}` }))}
         onClose={() => setShowReportModal(false)}
         onPrint={handlePrintReport}
       />}
       {selectedPaymentGroup && <FormModal title={`${groupPaymentsMode === "view" ? "Pagos de" : groupPaymentsMode === "edit" ? "Editar pago ·" : "Eliminar pago ·"} ${selectedPaymentGroup.miembro_nombre}`} onClose={closeGroupPayments}>
         <div className="payment-group-details">
-          <p><strong>Viaje:</strong> {selectedPaymentGroup.temple_name || "Viaje al templo"} · {formatDate(selectedPaymentGroup.trip_date)}</p>
+          <p><strong>Viaje:</strong> {selectedPaymentGroup.temple_name || "Viaje al templo"} · {formatCalendarDate(selectedPaymentGroup.trip_date)}</p>
           <p><strong>Total pagado en este viaje:</strong> ${Number(selectedPaymentGroup.payment_amount).toLocaleString()}</p>
           <p><strong>Saldo del viaje:</strong> ${Number(selectedPaymentGroup.monto_adeudado).toLocaleString()}</p>
         </div>
@@ -601,16 +603,16 @@ export default function PagosTemplos() {
           <table aria-label={`Pagos de ${selectedPaymentGroup.miembro_nombre} en este viaje`}>
             <thead><tr><th>Fecha</th><th>Monto</th><th>Medio de pago</th>{groupPaymentsMode !== "view" && canManage && <th>Acciones</th>}</tr></thead>
             <tbody>{groupPayments.map((payment: any) => <tr key={payment.id}>
-              <td>{formatDate(payment.payment_date)}</td>
+              <td>{formatCalendarDate(payment.payment_date)}</td>
               <td>${Number(payment.payment_amount).toLocaleString()}</td>
               <td>{payment.is_advance ? "Adelanto inicial" : capitalizarMedio(payment.payment_type)}</td>
               {groupPaymentsMode !== "view" && canManage && <td>{payment.is_advance
                 ? <span className="payment-advance-note">Se administra desde Reservar viajes</span>
                 : <RecordActions>
-                    {groupPaymentsMode === "edit"
-                      ? <button type="button" className="btn secondary btn-icon" aria-label="Editar este pago" onClick={() => { closeGroupPayments(); handleOpenEditModal(payment); }}><IoCreateOutline aria-hidden="true" /></button>
-                      : <button type="button" className="btn secondary btn-icon danger-outline" aria-label="Eliminar este pago" onClick={() => void handleDeletePayment(payment)} disabled={isDeletingId === payment.id}><IoTrashOutline aria-hidden="true" /></button>}
-                  </RecordActions>}
+                  {groupPaymentsMode === "edit"
+                    ? <button type="button" className="btn secondary btn-icon" aria-label="Editar este pago" onClick={() => { closeGroupPayments(); handleOpenEditModal(payment); }}><IoCreateOutline aria-hidden="true" /></button>
+                    : <button type="button" className="btn secondary btn-icon danger-outline" aria-label="Eliminar este pago" onClick={() => void handleDeletePayment(payment)} disabled={isDeletingId === payment.id}><IoTrashOutline aria-hidden="true" /></button>}
+                </RecordActions>}
               </td>}
             </tr>)}</tbody>
           </table>
