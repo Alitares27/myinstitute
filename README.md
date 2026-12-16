@@ -55,7 +55,7 @@ npm run dev               # http://localhost:5173
 
 - **Frontend:** Vercel (SPA + PWA)
 - **Backend:** Render / Railway / VPS
-- **Base de datos:** Neon PostgreSQL
+- **Base de datos:** Supabase PostgreSQL (Session Pooler)
 
 ## Aplicación móvil para Android
 
@@ -134,7 +134,7 @@ La prueba de solo lectura comprueba consultas y aislamiento con los roles dispon
 
 ## Configuración de seguridad y actualización
 
-- PostgreSQL verifica certificados TLS. Para una CA privada, configura `PGSSL_CA` (PEM); `PGSSL=disable` se reserva para una base local sin TLS.
+- PostgreSQL verifica certificados TLS. Para una CA privada o de proveedor (como Supabase), configura `PGSSL_CA` (PEM); `PGSSL=disable` se reserva para una base local sin TLS. Con `PGPOOL_MAX` puedes ajustar el máximo de conexiones del pool (recomendado `10` para el plan gratuito de Supabase; por defecto `15`).
 - Después de actualizar, las sesiones anteriores deben iniciar sesión nuevamente. Cambiar contraseña o rol invalida su uso; las cuentas eliminadas dejan de autenticar.
 - La API privada no se guarda en el service worker. Se elimina la caché heredada `api-cache`.
 - La edición de una reserva recibe `initial_payment` como adelanto inicial; el total pagado incorpora los abonos existentes. No se puede cambiar miembro o viaje si existen abonos.
