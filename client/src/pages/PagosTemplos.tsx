@@ -7,8 +7,6 @@ import { TbCoin } from "react-icons/tb";
 import { isAndroidApp } from "../utils/androidReports";
 import FormModal from "../components/FormModal";
 import { confirmAppAction } from "../components/AppDialogHost";
-import { useTripStatistics } from "../hooks/useTripStatistics";
-import TripStatisticsScope from "../components/TripStatisticsScope";
 import { usePagedList } from "../hooks/usePagedList";
 import { useReservationOptions } from "../hooks/useReservationOptions";
 import { businessDate } from "../utils/utilidadesFecha";
@@ -45,8 +43,6 @@ export default function PagosTemplos() {
   const [trips, setTrips] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
   const [optionsRevision, setOptionsRevision] = useState(0);
-  const [statisticsRevision, setStatisticsRevision] = useState(0);
-  const statistics = useTripStatistics(trips, "/temple-amortizations", statisticsRevision);
   const [loading, setLoading] = useState(true);
 
   const [filterTripId, setFilterTripId] = useState("");
@@ -76,6 +72,12 @@ export default function PagosTemplos() {
   const listParams = { page: currentPage, limit: recordsPerPage, trip_id: filterTripId || undefined, member_id: filterUserId || undefined, payment_type: filterPaymentType || undefined, search: searchQuery || undefined, sort: sortConfig?.key, direction: sortConfig?.direction };
   const page = usePagedList<any>("/temple-amortizations/grouped", listParams, canAccessModule(readSessionUser(), "pagos-templos", false));
   const pagos = page.items;
+  const hasUpcomingProgrammedTrip = useMemo(() => {
+    const today = businessDate();
+    return trips.some(trip => String(trip.status || "").toLowerCase() === "programado"
+      && String(trip.date || "").slice(0, 10) >= today
+      && !trip.archived_at);
+  }, [trips]);
   const options = useReservationOptions([paymentForm.trip_id], optionsRevision);
   const reservations = options.items;
 
@@ -99,7 +101,7 @@ export default function PagosTemplos() {
   };
 
   const fetchReservations = () => setOptionsRevision(value => value + 1);
-  const fetchPagos = () => { page.refresh(); setStatisticsRevision(value => value + 1); };
+  const fetchPagos = () => page.refresh();
   useEffect(() => {
     if (!canAccessModule(readSessionUser(), "pagos-templos", false)) return;
     Promise.all([fetchTrips(), fetchUsers()]).catch(() => setPaymentError("Error al cargar los catálogos"))
@@ -232,8 +234,8 @@ export default function PagosTemplos() {
     );
   };
 
-  const filteredTotals = { totalPagado: Number(statistics.summary.totalPagado || 0), totalAdeudado: Number(statistics.summary.totalAdeudado || 0) };
-  const totalSaldados = Number(statistics.summary.totalSaldados || 0);
+  const filteredTotals = { totalPagado: Number(page.summary.totalPagado || 0), totalAdeudado: Number(page.summary.totalAdeudado || 0) };
+  const totalSaldados = Number(page.summary.totalSaldados || 0);
 
   const handlePrintReport = async (selectedTripId: string) => {
     const printWindow = isAndroidApp() ? null : window.open("", "_blank"); if (!printWindow && !isAndroidApp()) return;
@@ -318,33 +320,32 @@ export default function PagosTemplos() {
         </div>
       </div>
 
-      <TripStatisticsScope trip={statistics.trip} error={statistics.error} className="desktop-statistics" />
       <div className="asistencia-stats-grid desktop-statistics">
         <div className="asistencia-stat-card">
           <div className="asistencia-stat-icon blue"><IoCashOutline /></div>
           <div className="asistencia-stat-content">
-            <h3>{statistics.loading ? "…" : statistics.total}</h3>
-            <p>Nº Pagos</p>
+            <h3>{page.loading ? "…" : page.total}</h3>
+            <p>Miembros / viajes</p>
           </div>
         </div>
         <div className="asistencia-stat-card">
           <div className="asistencia-stat-icon green"><FaMoneyBillWave /></div>
           <div className="asistencia-stat-content">
-            <h3>{statistics.loading ? "…" : `$${filteredTotals.totalPagado.toLocaleString()}`}</h3>
+            <h3>{page.loading ? "…" : `$${filteredTotals.totalPagado.toLocaleString()}`}</h3>
             <p>Total Pagado</p>
           </div>
         </div>
         <div className="asistencia-stat-card">
           <div className="asistencia-stat-icon orange"><TbAlertTriangle /></div>
           <div className="asistencia-stat-content">
-            <h3>{statistics.loading ? "…" : `$${filteredTotals.totalAdeudado.toLocaleString()}`}</h3>
+            <h3>{page.loading ? "…" : `$${filteredTotals.totalAdeudado.toLocaleString()}`}</h3>
             <p>Deuda de reservas</p>
           </div>
         </div>
         <div className="asistencia-stat-card">
           <div className="asistencia-stat-icon purple"><FaCheckCircle /></div>
           <div className="asistencia-stat-content">
-            <h3>{statistics.loading ? "…" : totalSaldados}</h3>
+            <h3>{page.loading ? "…" : totalSaldados}</h3>
             <p>Reservas saldadas</p>
           </div>
         </div>
@@ -520,7 +521,13 @@ export default function PagosTemplos() {
       <div className="table-container">
         {pagos.length === 0 ? (
           <p style={{ textAlign: "center", color: "var(--text-muted)", padding: "2rem 0" }}>
-            No hay pagos registrados{filterTripId || filterUserId ? " para el filtro seleccionado" : ""}.
+            {filterTripId
+              ? "No hay pagos registrados para el viaje seleccionado."
+              : filterUserId || filterPaymentType || searchQuery
+                ? "No hay pagos que coincidan con los filtros seleccionados."
+                : hasUpcomingProgrammedTrip
+                  ? "No hay pagos registrados para los viajes programados."
+                  : "No hay viajes programados."}
           </p>
         ) : (
           <div className="table-container" tabIndex={0} role="region" aria-label="Tabla de pagos de viajes al templo">

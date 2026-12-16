@@ -12,8 +12,12 @@ function paymentQuery(req: AuthRequest) {
   const params: any[] = [];
   const filters = addFilters(req, params, { member_id: "ta.user_id", temple_id: "tt.temple_id", trip_id: "ta.trip_id" });
   filters.push(...addSearch(req, params, ["u.name"]));
+  if (!req.query.trip_id && !req.query.member_id) {
+    params.push(businessDate());
+    filters.push(`tt.status='programado' AND tt.trip_date >= $${params.length} AND tt.archived_at IS NULL AND t.archived_at IS NULL`);
+  }
   const where = filters.length ? ` WHERE ${filters.join(" AND ")}` : "";
-  const reservations = `SELECT ta.id,ta.advance_payment,ta.pending_payment FROM temple_attendance ta JOIN users u ON u.id=ta.user_id JOIN temple_trips tt ON tt.id=ta.trip_id${where}`;
+  const reservations = `SELECT ta.id,ta.advance_payment,ta.pending_payment FROM temple_attendance ta JOIN users u ON u.id=ta.user_id JOIN temple_trips tt ON tt.id=ta.trip_id JOIN temples t ON t.id=tt.temple_id${where}`;
   const base = paymentRowsSelect(where);
   let select = `SELECT * FROM (${base}) payment_rows`;
   if (req.query.payment_type) { params.push(String(req.query.payment_type)); select += ` WHERE payment_type=$${params.length}`; }
@@ -69,7 +73,7 @@ router.get("/", verifyToken, requireModuleAccess("pagos-templos"), adminOrTeache
 });
 
 router.get("/grouped", verifyToken, requireModuleAccess("pagos-templos"), adminOrTeacher, async (req: AuthRequest, res: Response) => {
-  const { select, params, summary } = paymentQuery(req);
+  const { select, params } = paymentQuery(req);
   const { page, limit, order, direction } = pageOptions(req, {
     miembro_nombre: "miembro_nombre", payment_amount: "payment_amount", monto_adeudado: "monto_adeudado", trip_date: "trip_date",
   }, "miembro_nombre");
@@ -86,7 +90,11 @@ router.get("/grouped", verifyToken, requireModuleAccess("pagos-templos"), adminO
       )
     SELECT COALESCE((SELECT json_agg(row_to_json(page_rows)) FROM page_rows),'[]'::json) AS items,
       (SELECT COUNT(*)::int FROM grouped) AS total,
-      (SELECT ${summary} FROM filtered) AS summary`;
+      (SELECT jsonb_build_object(
+        'totalPagado',COALESCE(SUM(payment_amount),0),
+        'totalAdeudado',COALESCE(SUM(monto_adeudado),0),
+        'totalSaldados',COUNT(*) FILTER(WHERE monto_adeudado=0)
+      ) FROM grouped) AS summary`;
   const result = await pool.query(query, [...params, limit, (page-1)*limit]);
   res.json({ ...result.rows[0], page, limit });
 });

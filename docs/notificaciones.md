@@ -11,7 +11,7 @@ Antes de publicar el backend, ejecutar `npm run migrate` desde `server`. El coma
 - Los avisos se consultan al abrir la aplicación, al recuperar conexión o visibilidad y cada minuto mientras está visible.
 - En web son avisos internos de la campana. En Android también se programan notificaciones locales del sistema, que pueden mostrarse con la aplicación cerrada y sin conexión. Se activan desde Ajustes → Notificaciones → Activar avisos de Android, concediendo el permiso solicitado por el dispositivo.
 - La anticipación se calcula por días de calendario en la zona configurada. Los eventos pasados dejan de mostrarse. El recordatorio semanal permanece disponible durante 24 horas.
-- Los consejos respetan la pertenencia: administrador, creador o participante. Los líderes necesitan el permiso del módulo correspondiente. Los estudiantes no reciben el recordatorio de registrar asistencia. Los docentes necesitan tener un curso asignado.
+- Los consejos respetan la pertenencia: administrador, creador o participante. Los líderes necesitan el permiso del módulo correspondiente. Los estudiantes no reciben el recordatorio de registrar asistencia. Los maestros necesitan tener un curso asignado.
 - Las marcas de lectura se guardan en el servidor por cuenta y ocurrencia; consultar repetidamente no duplica avisos. Reprogramar un evento produce una nueva ocurrencia.
 - Los cambios en configuración se aplican en la siguiente consulta. Esta configuración es global y solo editable por administradores, incluso mediante la API.
 

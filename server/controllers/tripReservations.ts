@@ -47,8 +47,12 @@ export async function getReservationsGrouped(req: Request, res: Response) {
     filters.push(`(u.name ILIKE $${params.length} OR to_char(tp.trip_date,'DD/MM/YYYY') ILIKE $${params.length})`);
   }
   const where = filters.length ? ` WHERE ${filters.join(" AND ")}` : "";
-  params.push(businessDate());
-  const todayParam = `$${params.length}`;
+  const hasExplicitReservationFilter = Boolean(req.query.trip_id || req.query.user_id);
+  let tripScope = "TRUE";
+  if (!hasExplicitReservationFilter) {
+    params.push(businessDate());
+    tripScope = `trip_status='programado' AND trip_date >= $${params.length} AND trip_archived_at IS NULL AND temple_archived_at IS NULL`;
+  }
   const paymentStatus = String(req.query.payment_status || "");
   if (paymentStatus && !["paid", "balance"].includes(paymentStatus)) throw new InputError("Estado de pago inválido");
   const paymentHaving = paymentStatus === "paid"
@@ -59,19 +63,8 @@ export async function getReservationsGrouped(req: Request, res: Response) {
   const sorts: Record<string, string> = { user_name: "user_name", trip_date: "trip_date", adelanto: "adelanto", abonos: "abonos", pagado: "pagado", saldo: "saldo" };
   const { page, limit, order, direction } = pageOptions(req, sorts, "user_name");
   const query = `WITH filtered AS NOT MATERIALIZED (${reservationSelect}${where}),
-      future_programmed AS (
-        SELECT * FROM filtered WHERE trip_status='programado' AND trip_date >= ${todayParam}
-          AND trip_archived_at IS NULL AND temple_archived_at IS NULL
-      ),
-      last_previous AS (
-        SELECT DISTINCT ON (user_id) * FROM filtered WHERE trip_date < ${todayParam}
-        ORDER BY user_id,trip_date DESC,id DESC
-      ),
       selected AS (
-        SELECT * FROM future_programmed
-        UNION ALL
-        SELECT previous.* FROM last_previous previous
-        WHERE NOT EXISTS (SELECT 1 FROM future_programmed upcoming WHERE upcoming.user_id=previous.user_id)
+        SELECT * FROM filtered WHERE ${tripScope}
       ),
       grouped AS (
         SELECT user_id, MAX(user_name) AS user_name, MAX(user_document) AS user_document,
@@ -90,7 +83,11 @@ export async function getReservationsGrouped(req: Request, res: Response) {
       )
     SELECT COALESCE((SELECT json_agg(row_to_json(page_rows)) FROM page_rows),'[]'::json) AS items,
       (SELECT COUNT(*)::int FROM grouped) AS total,
-      (SELECT jsonb_build_object('totalPaid',COALESCE(SUM(pagado),0),'totalPending',COALESCE(SUM(saldo),0)) FROM grouped) AS summary`;
+      (SELECT jsonb_build_object(
+        'totalPaid',COALESCE(SUM(pagado),0),
+        'totalPending',COALESCE(SUM(saldo),0),
+        'totalTrips',(SELECT COUNT(DISTINCT eligible.trip_id)::int FROM selected eligible JOIN grouped USING(user_id))
+      ) FROM grouped) AS summary`;
   const result = await pool.query(query, [...params, limit, (page-1)*limit]);
   res.json({ ...result.rows[0], page, limit });
 }

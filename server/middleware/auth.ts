@@ -72,9 +72,9 @@ function hasRole(role: UserRole) {
 }
 
 export const isAdmin = hasRole("admin");
-export const adminOrFinance=(req:AuthRequest,res:Response,next:NextFunction)=>{
-  if(req.user?.role==="admin"||req.user?.role==="finance")return next();
-  return res.status(403).json({message:"Solo administradores y financieros."});
+export const adminOrFinance = (req: AuthRequest, res: Response, next: NextFunction) => {
+  if (req.user?.role === "admin" || req.user?.role === "finance") return next();
+  return res.status(403).json({ message: "Solo administradores y financieros." });
 };
 export const isStudent = hasRole("student");
 export const isTeacher = hasRole("teacher");
@@ -84,7 +84,7 @@ export function sessionFingerprint(passwordHash: string): string {
   return createHmac("sha256", secret).update(passwordHash).digest("hex");
 }
 export const canTeach = (req: AuthRequest, res: Response, next: NextFunction) => {
-  if (req.user?.role !== "admin" && req.user?.role !== "teacher") return res.status(403).json({ message: "Solo administradores y docentes" });
+  if (req.user?.role !== "admin" && req.user?.role !== "teacher") return res.status(403).json({ message: "Solo administradores y maestros" });
   next();
 };
 
@@ -94,9 +94,9 @@ export function requireModuleAccess(...modules: Module[]) {
   return (req: AuthRequest, res: Response, next: NextFunction) => {
     res.locals.securityModule = modules.join(",");
     if (req.user?.role === "admin" ||
-        (req.user?.role === "student" && modules.some(module => !STUDENT_RESTRICTED_MODULES.includes(module))) ||
-        (req.user?.role === "teacher" && modules.some(module => req.user?.permissions?.includes(module))) ||
-        (req.user?.role === "finance" && modules.some(module=>FINANCE_MODULES.includes(module)&&req.user?.permissions?.includes(module)))) {
+      (req.user?.role === "student" && modules.some(module => !STUDENT_RESTRICTED_MODULES.includes(module))) ||
+      (req.user?.role === "teacher" && modules.some(module => req.user?.permissions?.includes(module))) ||
+      (req.user?.role === "finance" && modules.some(module => FINANCE_MODULES.includes(module) && req.user?.permissions?.includes(module)))) {
       return next();
     }
     return res.status(403).json({ message: "No tienes permiso para acceder a este módulo." });

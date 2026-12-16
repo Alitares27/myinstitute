@@ -320,6 +320,23 @@ test("grouped reservations filter fully paid members separately from members wit
         await db.query("UPDATE temple_attendance SET pending_payment=100,advance_payment=0 WHERE id=11");
     }
 });
+test("member filters include historical trips while unfiltered lists stay scoped to upcoming trips", async () => {
+    await db.query("UPDATE temple_trips SET trip_date='2020-12-01',status='finalizado' WHERE id=1");
+    try {
+        const reservations = await request('/api/trip-reservations/grouped?user_id=42');
+        const payments = await request('/api/temple-amortizations/grouped?member_id=42');
+        const upcomingReservations = await request('/api/trip-reservations/grouped');
+        const upcomingPayments = await request('/api/temple-amortizations/grouped');
+        assert.equal(reservations.status, 200); assert.equal(reservations.data.total, 1);
+        assert.equal(reservations.data.items[0].trip_date, "2020-12-01");
+        assert.equal(payments.status, 200); assert.equal(payments.data.total, 1);
+        assert.equal(payments.data.items[0].user_id, 42);
+        assert.equal(upcomingReservations.status, 200); assert.equal(upcomingReservations.data.total, 0);
+        assert.equal(upcomingPayments.status, 200); assert.equal(upcomingPayments.data.total, 0);
+    } finally {
+        await db.query("UPDATE temple_trips SET trip_date='2999-12-01',status='programado' WHERE id=1");
+    }
+});
 test("reservation page plan restricts installment aggregation to the requested page", async () => {
     await request('/api/trip-reservations?limit=1');
     const [sql, params] = sqlCalls.findLast(([sql]) => sql.includes('page_rows AS'));

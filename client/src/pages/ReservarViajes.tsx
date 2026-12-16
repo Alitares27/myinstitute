@@ -8,8 +8,6 @@ import { IoAddOutline } from "react-icons/io5";
 import { isAndroidApp } from "../utils/androidReports";
 import FormModal from "../components/FormModal";
 import { showAppMessage } from "../components/AppDialogHost";
-import { useTripStatistics } from "../hooks/useTripStatistics";
-import TripStatisticsScope from "../components/TripStatisticsScope";
 import { usePagedList } from "../hooks/usePagedList";
 import { useReservationOptions } from "../hooks/useReservationOptions";
 import { businessDate } from "../utils/utilidadesFecha";
@@ -42,8 +40,6 @@ export default function TripReservations() {
     const [users, setUsers] = useState<BasicUser[]>([]);
     const [trips, setTrips] = useState<Trip[]>([]);
     const [optionsRevision, setOptionsRevision] = useState(0);
-    const [statisticsRevision, setStatisticsRevision] = useState(0);
-    const statistics = useTripStatistics(trips, "/trip-reservations", statisticsRevision);
     const [listError, setListError] = useState("");
     const [editingId, setEditingId] = useState<number | null>(null);
     const [reservationToCancel, setReservationToCancel] = useState<any | null>(null);
@@ -123,12 +119,18 @@ export default function TripReservations() {
     };
     const page = usePagedList<any>("/trip-reservations/grouped", listParams, canAccessModule(readSessionUser(), "reservar-viajes", false));
     const reservations = page.items, totalRecords = page.total;
-    const reservationTotals = { totalPaid: Number(statistics.summary.totalPaid || 0), totalPending: Number(statistics.summary.totalPending || 0) };
-    const fetchReservations = () => { page.refresh(); setStatisticsRevision(value => value + 1); };
+    const reservationTotals = { totalPaid: Number(page.summary.totalPaid || 0), totalPending: Number(page.summary.totalPending || 0) };
+    const fetchReservations = () => page.refresh();
     const options = useReservationOptions([formData.trip_id, paymentForm.trip_id], optionsRevision);
     const reservationOptions = options.items;
     const fetchOptions = () => { setOptionsRevision(value => value + 1); };
     const currentMonth = businessDate().slice(0, 7);
+    const hasUpcomingProgrammedTrip = useMemo(() => {
+        const today = businessDate();
+        return trips.some((trip: any) => String(trip.status || "").toLowerCase() === "programado"
+            && String(trip.date || "").slice(0, 10) >= today
+            && !trip.archived_at);
+    }, [trips]);
     const batchTrips = useMemo(() => trips.filter((trip: any) => {
         const tripMonth = String(trip.date || "").slice(0, 7);
         const status = String(trip.status || "").toLowerCase();
@@ -505,34 +507,33 @@ export default function TripReservations() {
             </div>
 
             {(listError || options.error || page.error) && <p role="alert" style={{ color: "var(--danger)" }}>{listError || options.error || page.error}</p>}
-            <TripStatisticsScope trip={statistics.trip} error={statistics.error} />
             <div className="asistencia-stats-grid">
                 <div className="asistencia-stat-card">
                     <div className="asistencia-stat-icon blue"><FaCalendarCheck /></div>
                     <div className="asistencia-stat-content">
-                        <h3>{statistics.loading ? "…" : statistics.total}</h3>
-                        <p>Reservas</p>
+                        <h3>{page.loading ? "…" : page.total}</h3>
+                        <p>Miembros</p>
                     </div>
                 </div>
                 <div className="asistencia-stat-card">
                     <div className="asistencia-stat-icon green"><FaMoneyBillWave /></div>
                     <div className="asistencia-stat-content">
-                        <h3>{statistics.loading ? "…" : `$${reservationTotals.totalPaid.toLocaleString()}`}</h3>
+                        <h3>{page.loading ? "…" : `$${reservationTotals.totalPaid.toLocaleString()}`}</h3>
                         <p>Pagado</p>
                     </div>
                 </div>
                 <div className="asistencia-stat-card">
                     <div className="asistencia-stat-icon orange"><TbAlertTriangle /></div>
                     <div className="asistencia-stat-content">
-                        <h3>{statistics.loading ? "…" : `$${reservationTotals.totalPending.toLocaleString()}`}</h3>
+                        <h3>{page.loading ? "…" : `$${reservationTotals.totalPending.toLocaleString()}`}</h3>
                         <p>Pendiente</p>
                     </div>
                 </div>
                 <div className="asistencia-stat-card">
                     <div className="asistencia-stat-icon purple"><IoCarOutline /></div>
                     <div className="asistencia-stat-content">
-                        <h3>{statistics.trip ? formatCalendarDate(statistics.trip.date) : "—"}</h3>
-                        <p>Fecha del viaje</p>
+                        <h3>{page.loading ? "…" : Number(page.summary.totalTrips || 0)}</h3>
+                        <p>Viajes</p>
                     </div>
                 </div>
             </div>
@@ -766,6 +767,15 @@ export default function TripReservations() {
                     </tbody>
                 </table>
             </div>
+            {currentRecords.length === 0 && !page.loading && <p style={{ textAlign: "center", color: "var(--text-muted)", padding: "1.25rem" }}>
+                {filterTripId
+                    ? "No hay reservas registradas para el viaje seleccionado."
+                    : filterUserId || searchQuery || paymentStatusFilter
+                        ? "No hay miembros que coincidan con los filtros seleccionados."
+                        : hasUpcomingProgrammedTrip
+                            ? "No hay reservas para los viajes programados."
+                            : "No hay viajes programados."}
+            </p>}
 
             <Pagination currentPage={currentPage} totalPages={totalPages} onChange={setCurrentPage} />
             {showReportModal && <ReportFilterModal

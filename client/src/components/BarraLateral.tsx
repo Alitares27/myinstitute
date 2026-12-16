@@ -1,173 +1,179 @@
 import { canAccessModule, firstAllowedPage, moduleForPath, readSessionUser } from "../utils/access";
 import api from "../api";
-import {invalidarCache} from "../utils/clienteCache";
-import {limpiarSesion} from "../utils/sesion";
-import {useEffect,useRef,useState} from "react";
-import {Link,NavLink,useLocation,useNavigate} from "react-router-dom";
-import {useTheme} from "../context/ContextoTema";
+import { invalidarCache } from "../utils/clienteCache";
+import { limpiarSesion } from "../utils/sesion";
+import { useEffect, useRef, useState } from "react";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { useTheme } from "../context/ContextoTema";
 import NotificationBell from "./NotificationBell";
 import "../styles/BarraLateral.css";
 import type { IconType } from "react-icons";
 import { IoChevronBackOutline, IoChevronForwardOutline, IoBuildOutline } from "react-icons/io5";
-import {IoHomeOutline,IoSchoolOutline,IoPersonOutline,IoClipboardOutline,IoCalendarOutline,IoRibbonOutline,IoBriefcaseOutline,IoMicOutline,IoPeopleOutline,IoDocumentTextOutline,IoBusinessOutline,IoSettingsOutline,IoLogOutOutline,IoMoonOutline,IoSunnyOutline,IoCashOutline,IoChevronUp} from "react-icons/io5";
+import { IoHomeOutline, IoSchoolOutline, IoPersonOutline, IoClipboardOutline, IoCalendarOutline, IoRibbonOutline, IoBriefcaseOutline, IoMicOutline, IoPeopleOutline, IoDocumentTextOutline, IoBusinessOutline, IoSettingsOutline, IoLogOutOutline, IoMoonOutline, IoSunnyOutline, IoCashOutline, IoChevronUp } from "react-icons/io5";
 
-type NavItem = {to?:string;label:string;Icon:IconType;state?:Record<string,boolean>};
-type NavGroup = {id:string;label:string;Icon:IconType;links:NavItem[]};
+type NavItem = { to?: string; label: string; Icon: IconType; state?: Record<string, boolean> };
+type NavGroup = { id: string; label: string; Icon: IconType; links: NavItem[] };
 
 const descriptions: Record<string, string> = {
- "/agendas": "Programación de bautismos",
- "/discursantes": "Asignaciones de discursos",
- "/consejos": "Reuniones y participantes",
- "/actividades": "Planificación de actividades",
- "/auditorias": "Historial de movimientos",
- "/maestros": "Docentes y cursos asignados",
- "/inscripciones": "Matrículas y seguimiento",
- "/asistencia": "Registros de asistencia",
- "/calificaciones": "Notas y reportes",
- "/miembros": "Datos y perfiles",
- "/viajes-templo": "Calendario de viajes",
- "/reservar-viajes": "Inscripción a viajes",
- "/pagos": "Pagos de viajes",
- "/templos": "Directorio de templos",
- "/sincronizacion": "Cambios pendientes de enviar",
- "/notificaciones": "Anticipación y horarios de recordatorios",
+  "/agendas": "Programación de bautismos",
+  "/discursantes": "Asignaciones de discursos",
+  "/consejos": "Reuniones y participantes",
+  "/actividades": "Planificación de actividades",
+  "/auditorias": "Historial de movimientos",
+  "/maestros": "Maestros y cursos asignados",
+  "/inscripciones": "Matrículas y seguimiento",
+  "/asistencia": "Registros de asistencia",
+  "/calificaciones": "Notas y reportes",
+  "/miembros": "Datos y perfiles",
+  "/viajes-templo": "Calendario de viajes",
+  "/reservar-viajes": "Inscripción a viajes",
+  "/pagos": "Pagos de viajes",
+  "/templos": "Directorio de templos",
+  "/sincronizacion": "Cambios pendientes de enviar",
+  "/notificaciones": "Anticipación y horarios de recordatorios",
 };
 
 function SubmenuLabel({ item }: { item: NavItem }) {
- const description = item.state?.openCourseManager ? "Catálogo y temas de los cursos"
-  : item.state?.openTopicManager ? "Catálogo de temas para discursos"
-  : descriptions[item.to ?? ""];
- return <>
-  <item.Icon aria-hidden="true" />
-  <span className="floating-nav-submenu-copy">
-   <span>{item.label}</span>
-   <small>{description}</small>
-  </span>
- </>;
+  const description = item.state?.openCourseManager ? "Catálogo y temas de los cursos"
+    : item.state?.openTopicManager ? "Catálogo de temas para discursos"
+      : descriptions[item.to ?? ""];
+  return <>
+    <item.Icon aria-hidden="true" />
+    <span className="floating-nav-submenu-copy">
+      <span>{item.label}</span>
+      <small>{description}</small>
+    </span>
+  </>;
 }
 
-export default function Sidebar(){
- const navigate=useNavigate(),location=useLocation();
- const user = readSessionUser();
- const role = user?.role ?? "";
- const {theme,toggleTheme}=useTheme();
- const [open,setOpen]=useState<string|null>(null),[loggingOut,setLoggingOut]=useState(false);
- const [collapsed,setCollapsed]=useState(()=>{
-  const saved=localStorage.getItem("sidebar-collapsed");
-  return saved===null?window.matchMedia('(max-width: 1100px)').matches:saved==="true";
- });
- const [isMobile,setIsMobile]=useState(()=>document.documentElement.classList.contains('native-android')||window.matchMedia('(max-width: 700px)').matches);
- const nav=useRef<HTMLElement>(null);
- const triggers=useRef<Record<string,HTMLButtonElement|null>>({});
- const templeGroup:NavGroup={id:'temple',label:'Templo',Icon:IoBusinessOutline,links:[{to:'/viajes-templo',label:'Viajes',Icon:IoCalendarOutline},{to:'/reservar-viajes',label:'Reservas',Icon:IoPeopleOutline},{to:'/pagos',label:'Pagos',Icon:IoCashOutline}]};
- const groups:NavGroup[]=[
-  {id:'teaching',label:'Enseñanza',Icon:IoSchoolOutline,links:[
-   ...(role==='student'?[{to:'/miembros',label:'Mi perfil',Icon:IoPersonOutline}]:[]),
-   {to:'/inscripciones',label:'Matrículas',Icon:IoClipboardOutline},
-   {to:'/asistencia',label:'Asistencia',Icon:IoCalendarOutline},
-   {to:'/calificaciones',label:'Calificaciones',Icon:IoRibbonOutline},
-  ]},
-  {id:'leadership',label:'Liderazgo',Icon:IoBriefcaseOutline,links:[{to:'/agendas',label:'Agendas',Icon:IoCalendarOutline},{to:'/discursantes',label:'Discursantes',Icon:IoMicOutline},{to:'/consejos',label:'Consejos',Icon:IoPeopleOutline},{to:'/actividades',label:'Actividades',Icon:IoCalendarOutline},{to:'/auditorias',label:'Auditorías',Icon:IoDocumentTextOutline}]},
-  templeGroup,
-  {id:'maintenance',label:'Mantenimiento',Icon:IoBuildOutline,links:[
-   {to:'/maestros',label:'Maestros',Icon:IoSchoolOutline},
-   ...(role!=='student'?[{to:'/miembros',label:'Miembros',Icon:IoPersonOutline},{to:'/templos',label:'Templos',Icon:IoBusinessOutline}]:[]),
-  ]},
- ];
- useEffect(()=>{
-  const query=window.matchMedia('(max-width: 700px)');
-  const update=(event:MediaQueryListEvent)=>setIsMobile(document.documentElement.classList.contains('native-android')||event.matches);
-  setIsMobile(document.documentElement.classList.contains('native-android')||query.matches);
-  query.addEventListener('change',update);
-  return()=>query.removeEventListener('change',update);
- },[]);
- 
- useEffect(()=>{setOpen(null);},[location.pathname]);
- useEffect(()=>{
-  if(!open)return;
-  function outside(event:PointerEvent){if(!nav.current?.contains(event.target as Node))setOpen(null);}
-  function escape(event:KeyboardEvent){if(event.key==='Escape'){setOpen(null);triggers.current[open!]?.focus();}}
-  document.addEventListener('pointerdown',outside);document.addEventListener('keydown',escape);
-  return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape);};
- },[open]);
- async function logout(){
-  setLoggingOut(true);
-  try{await api.post('/logout');}
-  catch{window.alert('Se cerrará la sesión local, pero no se pudo confirmar la revocación en el servidor. Si perdiste tu dispositivo, cambia la contraseña al recuperar conexión.');}
-  invalidarCache();await limpiarSesion();navigate('/');
- }
- const visibleGroups = groups.map(group => ({
-  ...group,
-  links: group.links.filter(link => {
-   const module = link.to && moduleForPath(link.to);
-   return !module || canAccessModule(user, module, !["templos", "reservar-viajes", "pagos-templos", "auditorias"].includes(module));
-  }),
- })).filter(group => group.links.length);
- const openGroup = visibleGroups.find(group => group.id === open);
- const seenPaths = new Set<string>();
- const sidebarGroups = groups.map(group => ({...group, links: group.links.filter(link => {
-  const module = link.to && moduleForPath(link.to);
-  if (module && !canAccessModule(user, module, !["templos", "reservar-viajes", "pagos-templos", "auditorias"].includes(module))) return false;
-  const key=link.to?link.to+JSON.stringify(link.state??{}):undefined;
-  if (key && seenPaths.has(key)) return false;
-  if (key) seenPaths.add(key);
-  return true;
- })})).filter(group=>group.links.length);
- const token=localStorage.getItem("token");
- const hasActiveSession=!!token&&!!localStorage.getItem("user");
- if(!hasActiveSession)return null;
- return <>
-  {!isMobile && <aside className={`desktop-sidebar ${collapsed?"is-collapsed":""}`} aria-label="Barra lateral de navegación">
-   <div className="desktop-sidebar-brand">
-    <Link to={firstAllowedPage(user)} aria-label="GestionAR, ir al inicio"><img src="/temple.webp" alt="" width="32" height="32"/><span>GestionAR</span></Link>
-    <button type="button" className="sidebar-collapse" aria-label={collapsed?"Expandir menú":"Plegar menú"} title={collapsed?"Expandir menú":"Plegar menú"} aria-expanded={!collapsed} onClick={()=>setCollapsed(previous=>{localStorage.setItem("sidebar-collapsed",String(!previous));return !previous;})}>
-     {collapsed?<IoChevronForwardOutline aria-hidden="true"/>:<IoChevronBackOutline aria-hidden="true"/>}
-    </button>
-   </div>
-   <nav className="desktop-sidebar-pages" aria-label="Páginas de la aplicación">
-    {canAccessModule(user,"panel")&&<NavLink to="/panel" end title="Inicio" aria-label="Inicio"><IoHomeOutline aria-hidden="true"/><span>Inicio</span></NavLink>}
-    {sidebarGroups.map(group=><section key={group.id} className={group.id==='settings'?'desktop-sidebar-settings':undefined} aria-label={group.label}>
-     <h2>{group.label}</h2>
-     {group.links.map(link=><NavLink key={link.label} to={link.to!} state={link.state} title={link.label} aria-label={link.label}><link.Icon aria-hidden="true"/><span>{link.label}</span></NavLink>)}
-    </section>)}
-    <NavLink to="/ajustes" className="desktop-sidebar-settings-link" title="Ajustes" aria-label="Ajustes"><IoSettingsOutline aria-hidden="true"/><span>Ajustes</span></NavLink>
-   </nav>
-  </aside>}
-  <header className="app-topbar">
-   <Link to={firstAllowedPage(user)} className="app-brand" aria-label="GestionAR, ir al inicio"><img src="/temple.webp" alt="" width="65" height="65"/><span>GestionAR</span></Link>
-   <div className="app-topbar-actions">
-    <button type="button" className="app-icon-button" onClick={toggleTheme} title={theme==='light'?'Activar tema oscuro':'Activar tema claro'} aria-label={theme==='light'?'Activar tema oscuro':'Activar tema claro'}>{theme==='light'?<IoMoonOutline aria-hidden="true"/>:<IoSunnyOutline aria-hidden="true"/>}</button>
-    <NotificationBell />
-    <button type="button" className="app-icon-button app-logout" onClick={logout} disabled={loggingOut} aria-label="Cerrar sesión" title="Cerrar sesión"><IoLogOutOutline aria-hidden="true"/></button>
-   </div>
-  </header>
-  {openGroup && <button type="button" className="floating-nav-backdrop" aria-label={`Cerrar el menú ${openGroup.label}`} onClick={() => setOpen(null)} />}
-  <nav ref={nav} className="floating-nav" aria-label="Menú principal" onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node))setOpen(null);}}>
-   <ul className="floating-nav-groups">
-    {canAccessModule(user, "panel") && <li className="floating-nav-home-item">
-     <NavLink to="/panel" end className="floating-nav-home" aria-label="Inicio" title="Inicio" onClick={()=>setOpen(null)}>
-      <IoHomeOutline aria-hidden="true"/><span className="floating-nav-label">Inicio</span>
-     </NavLink>
-    </li>}
-    {visibleGroups.map(group=>{
-    const active=group.links.some(link=>location.pathname===link.to||location.pathname.startsWith(link.to+'/'));
-    return <li key={group.id} className={group.id==='settings'?'floating-nav-settings-item':undefined}>
-     <button ref={element=>{triggers.current[group.id]=element;}} type="button" className={`floating-nav-trigger ${active?'is-active':''} ${open===group.id?'is-open':''}`} aria-label={group.label} title={group.label} aria-expanded={open===group.id} aria-controls={`nav-${group.id}`} onClick={()=>setOpen(previous=>previous===group.id?null:group.id)}>
-      <group.Icon aria-hidden="true"/><span className="floating-nav-label">{isMobile&&group.id==='maintenance'?'Mant.':group.label}</span><IoChevronUp className="floating-nav-chevron" aria-hidden="true"/>
-     </button>
-     {open === group.id && <ul className="floating-nav-submenu" id={`nav-${group.id}`} aria-label={group.label}>
-      {group.links.map(link => (
-       <li key={link.label}>
-        <NavLink to={link.to!} state={link.state} aria-label={link.label} onClick={() => setOpen(null)}>
-          <SubmenuLabel item={link} />
-        </NavLink>
-       </li>
-      ))}
-     </ul>}
-    </li>;
-   })}
-    <li className="floating-nav-settings-item"><NavLink to="/ajustes" className="floating-nav-trigger" aria-label="Ajustes" title="Ajustes" onClick={()=>setOpen(null)}><IoSettingsOutline aria-hidden="true"/><span className="floating-nav-label">Ajustes</span></NavLink></li>
-   </ul>
-  </nav>
- </>;
+export default function Sidebar() {
+  const navigate = useNavigate(), location = useLocation();
+  const user = readSessionUser();
+  const role = user?.role ?? "";
+  const { theme, toggleTheme } = useTheme();
+  const [open, setOpen] = useState<string | null>(null), [loggingOut, setLoggingOut] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => {
+    const saved = localStorage.getItem("sidebar-collapsed");
+    return saved === null ? window.matchMedia('(max-width: 1100px)').matches : saved === "true";
+  });
+  const [isMobile, setIsMobile] = useState(() => document.documentElement.classList.contains('native-android') || window.matchMedia('(max-width: 700px)').matches);
+  const nav = useRef<HTMLElement>(null);
+  const triggers = useRef<Record<string, HTMLButtonElement | null>>({});
+  const templeGroup: NavGroup = { id: 'temple', label: 'Templo', Icon: IoBusinessOutline, links: [{ to: '/viajes-templo', label: 'Viajes', Icon: IoCalendarOutline }, { to: '/reservar-viajes', label: 'Reservas', Icon: IoPeopleOutline }, { to: '/pagos', label: 'Pagos', Icon: IoCashOutline }] };
+  const groups: NavGroup[] = [
+    {
+      id: 'teaching', label: 'Enseñanza', Icon: IoSchoolOutline, links: [
+        ...(role === 'student' ? [{ to: '/miembros', label: 'Mi perfil', Icon: IoPersonOutline }] : []),
+        { to: '/inscripciones', label: 'Matrículas', Icon: IoClipboardOutline },
+        { to: '/asistencia', label: 'Asistencia', Icon: IoCalendarOutline },
+        { to: '/calificaciones', label: 'Calificaciones', Icon: IoRibbonOutline },
+      ]
+    },
+    { id: 'leadership', label: 'Liderazgo', Icon: IoBriefcaseOutline, links: [{ to: '/agendas', label: 'Agendas', Icon: IoCalendarOutline }, { to: '/discursantes', label: 'Discursantes', Icon: IoMicOutline }, { to: '/consejos', label: 'Consejos', Icon: IoPeopleOutline }, { to: '/actividades', label: 'Actividades', Icon: IoCalendarOutline }, { to: '/auditorias', label: 'Auditorías', Icon: IoDocumentTextOutline }] },
+    templeGroup,
+    {
+      id: 'maintenance', label: 'Mantenimiento', Icon: IoBuildOutline, links: [
+        { to: '/maestros', label: 'Maestros', Icon: IoSchoolOutline },
+        ...(role !== 'student' ? [{ to: '/miembros', label: 'Miembros', Icon: IoPersonOutline }, { to: '/templos', label: 'Templos', Icon: IoBusinessOutline }] : []),
+      ]
+    },
+  ];
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 700px)');
+    const update = (event: MediaQueryListEvent) => setIsMobile(document.documentElement.classList.contains('native-android') || event.matches);
+    setIsMobile(document.documentElement.classList.contains('native-android') || query.matches);
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => { setOpen(null); }, [location.pathname]);
+  useEffect(() => {
+    if (!open) return;
+    function outside(event: PointerEvent) { if (!nav.current?.contains(event.target as Node)) setOpen(null); }
+    function escape(event: KeyboardEvent) { if (event.key === 'Escape') { setOpen(null); triggers.current[open!]?.focus(); } }
+    document.addEventListener('pointerdown', outside); document.addEventListener('keydown', escape);
+    return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape); };
+  }, [open]);
+  async function logout() {
+    setLoggingOut(true);
+    try { await api.post('/logout'); }
+    catch { window.alert('Se cerrará la sesión local, pero no se pudo confirmar la revocación en el servidor. Si perdiste tu dispositivo, cambia la contraseña al recuperar conexión.'); }
+    invalidarCache(); await limpiarSesion(); navigate('/');
+  }
+  const visibleGroups = groups.map(group => ({
+    ...group,
+    links: group.links.filter(link => {
+      const module = link.to && moduleForPath(link.to);
+      return !module || canAccessModule(user, module, !["templos", "reservar-viajes", "pagos-templos", "auditorias"].includes(module));
+    }),
+  })).filter(group => group.links.length);
+  const openGroup = visibleGroups.find(group => group.id === open);
+  const seenPaths = new Set<string>();
+  const sidebarGroups = groups.map(group => ({
+    ...group, links: group.links.filter(link => {
+      const module = link.to && moduleForPath(link.to);
+      if (module && !canAccessModule(user, module, !["templos", "reservar-viajes", "pagos-templos", "auditorias"].includes(module))) return false;
+      const key = link.to ? link.to + JSON.stringify(link.state ?? {}) : undefined;
+      if (key && seenPaths.has(key)) return false;
+      if (key) seenPaths.add(key);
+      return true;
+    })
+  })).filter(group => group.links.length);
+  const token = localStorage.getItem("token");
+  const hasActiveSession = !!token && !!localStorage.getItem("user");
+  if (!hasActiveSession) return null;
+  return <>
+    {!isMobile && <aside className={`desktop-sidebar ${collapsed ? "is-collapsed" : ""}`} aria-label="Barra lateral de navegación">
+      <div className="desktop-sidebar-brand">
+        <Link to={firstAllowedPage(user)} aria-label="GestionAR, ir al inicio"><img src="/temple.webp" alt="" width="32" height="32" /><span>GestionAR</span></Link>
+        <button type="button" className="sidebar-collapse" aria-label={collapsed ? "Expandir menú" : "Plegar menú"} title={collapsed ? "Expandir menú" : "Plegar menú"} aria-expanded={!collapsed} onClick={() => setCollapsed(previous => { localStorage.setItem("sidebar-collapsed", String(!previous)); return !previous; })}>
+          {collapsed ? <IoChevronForwardOutline aria-hidden="true" /> : <IoChevronBackOutline aria-hidden="true" />}
+        </button>
+      </div>
+      <nav className="desktop-sidebar-pages" aria-label="Páginas de la aplicación">
+        {canAccessModule(user, "panel") && <NavLink to="/panel" end title="Inicio" aria-label="Inicio"><IoHomeOutline aria-hidden="true" /><span>Inicio</span></NavLink>}
+        {sidebarGroups.map(group => <section key={group.id} className={group.id === 'settings' ? 'desktop-sidebar-settings' : undefined} aria-label={group.label}>
+          <h2>{group.label}</h2>
+          {group.links.map(link => <NavLink key={link.label} to={link.to!} state={link.state} title={link.label} aria-label={link.label}><link.Icon aria-hidden="true" /><span>{link.label}</span></NavLink>)}
+        </section>)}
+        <NavLink to="/ajustes" className="desktop-sidebar-settings-link" title="Ajustes" aria-label="Ajustes"><IoSettingsOutline aria-hidden="true" /><span>Ajustes</span></NavLink>
+      </nav>
+    </aside>}
+    <header className="app-topbar">
+      <Link to={firstAllowedPage(user)} className="app-brand" aria-label="GestionAR, ir al inicio"><img src="/temple.webp" alt="" width="65" height="65" /><span>GestionAR</span></Link>
+      <div className="app-topbar-actions">
+        <button type="button" className="app-icon-button" onClick={toggleTheme} title={theme === 'light' ? 'Activar tema oscuro' : 'Activar tema claro'} aria-label={theme === 'light' ? 'Activar tema oscuro' : 'Activar tema claro'}>{theme === 'light' ? <IoMoonOutline aria-hidden="true" /> : <IoSunnyOutline aria-hidden="true" />}</button>
+        <NotificationBell />
+        <button type="button" className="app-icon-button app-logout" onClick={logout} disabled={loggingOut} aria-label="Cerrar sesión" title="Cerrar sesión"><IoLogOutOutline aria-hidden="true" /></button>
+      </div>
+    </header>
+    {openGroup && <button type="button" className="floating-nav-backdrop" aria-label={`Cerrar el menú ${openGroup.label}`} onClick={() => setOpen(null)} />}
+    <nav ref={nav} className="floating-nav" aria-label="Menú principal" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setOpen(null); }}>
+      <ul className="floating-nav-groups">
+        {canAccessModule(user, "panel") && <li className="floating-nav-home-item">
+          <NavLink to="/panel" end className="floating-nav-home" aria-label="Inicio" title="Inicio" onClick={() => setOpen(null)}>
+            <IoHomeOutline aria-hidden="true" /><span className="floating-nav-label">Inicio</span>
+          </NavLink>
+        </li>}
+        {visibleGroups.map(group => {
+          const active = group.links.some(link => location.pathname === link.to || location.pathname.startsWith(link.to + '/'));
+          return <li key={group.id} className={group.id === 'settings' ? 'floating-nav-settings-item' : undefined}>
+            <button ref={element => { triggers.current[group.id] = element; }} type="button" className={`floating-nav-trigger ${active ? 'is-active' : ''} ${open === group.id ? 'is-open' : ''}`} aria-label={group.label} title={group.label} aria-expanded={open === group.id} aria-controls={`nav-${group.id}`} onClick={() => setOpen(previous => previous === group.id ? null : group.id)}>
+              <group.Icon aria-hidden="true" /><span className="floating-nav-label">{isMobile && group.id === 'maintenance' ? 'Mant.' : group.label}</span><IoChevronUp className="floating-nav-chevron" aria-hidden="true" />
+            </button>
+            {open === group.id && <ul className="floating-nav-submenu" id={`nav-${group.id}`} aria-label={group.label}>
+              {group.links.map(link => (
+                <li key={link.label}>
+                  <NavLink to={link.to!} state={link.state} aria-label={link.label} onClick={() => setOpen(null)}>
+                    <SubmenuLabel item={link} />
+                  </NavLink>
+                </li>
+              ))}
+            </ul>}
+          </li>;
+        })}
+        <li className="floating-nav-settings-item"><NavLink to="/ajustes" className="floating-nav-trigger" aria-label="Ajustes" title="Ajustes" onClick={() => setOpen(null)}><IoSettingsOutline aria-hidden="true" /><span className="floating-nav-label">Ajustes</span></NavLink></li>
+      </ul>
+    </nav>
+  </>;
 }

@@ -110,7 +110,7 @@ El inicio de sesión, el registro y el cambio de contraseña requieren conexión
 - Login: 10 intentos fallidos por cuenta y 100 por IP en 15 minutos; registro: 10 por IP.
 - Helmet para headers de seguridad HTTP
 - Contraseñas hasheadas con bcryptjs
-- Escrituras administrativas protegidas con `isAdmin`; asistencia y calificaciones con permisos de administrador o docente asignado
+- Escrituras administrativas protegidas con `isAdmin`; asistencia y calificaciones con permisos de administrador o maestro asignado
 - SQL parametrizado (sin inyección SQL)
 - La versión web usa un service worker propio; Android no incluye ese service worker. Las respuestas privadas nunca entran a Cache Storage.
 
@@ -159,7 +159,7 @@ La prueba de solo lectura comprueba consultas y aislamiento con los roles dispon
 
 ## Miembros y perfiles académicos
 
-La administración unificada se encuentra en `/miembros`; `/usuarios` redirige a esta pantalla. El filtro «Tipo de registro → Estudiantes» consulta también perfiles académicos de miembros con otro rol de acceso. La ficha permite consultar cursos, asistencia y notas. `students` y `teachers` se conservan como extensiones de `users`, con sus claves e historial. Docentes ven estudiantes de sus cursos; estudiantes ven su propia ficha. Detalles y validación en [UNIFICACION-MIEMBROS.md](UNIFICACION-MIEMBROS.md).
+La administración unificada se encuentra en `/miembros`; `/usuarios` redirige a esta pantalla. El filtro «Tipo de registro → Estudiantes» consulta también perfiles académicos de miembros con otro rol de acceso. La ficha permite consultar cursos, asistencia y notas. `students` y `teachers` se conservan como extensiones de `users`, con sus claves e historial. Maestros ven estudiantes de sus cursos; estudiantes ven su propia ficha. Detalles y validación en [UNIFICACION-MIEMBROS.md](UNIFICACION-MIEMBROS.md).
 
 ### Agendas en Render
 
